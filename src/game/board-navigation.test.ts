@@ -5,7 +5,7 @@ import { isArrowKey, nextEditableCell } from './board-navigation';
 function board(size = 5) { return { size, givens: Array<number>(size * size).fill(0) }; }
 
 test('all four arrows wrap to the opposite edge on every supported board size', () => {
-  for (const size of [5, 6, 7, 8]) {
+  for (const size of [5, 6, 7, 8, 9, 10]) {
     const puzzle = board(size);
     assert.equal(nextEditableCell(puzzle, size * 2, 'ArrowLeft'), size * 2 + size - 1);
     assert.equal(nextEditableCell(puzzle, size * 2 + size - 1, 'ArrowRight'), size * 2);

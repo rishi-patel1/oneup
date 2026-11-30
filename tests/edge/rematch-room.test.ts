@@ -115,7 +115,7 @@ test('invalid grid settings and stale voting phases cannot generate or replace a
   };
   const handler = createRematchHandler(dependencies);
   for (const settings of [
-    { phase: 'racing' }, { phase: null }, { size: 4 }, { size: 9 }, { size: '5' }, { size: 5.5 },
+    { phase: 'racing' }, { phase: null }, { size: 4 }, { size: 11 }, { size: '5' }, { size: 5.5 },
     { size: null }, { difficulty: null }, { difficulty: 'Expert' },
   ]) assert.equal((await handler(request({ code: CODE, round_id: ROUND, ...settings }))).status, 400);
   assert.equal(queried, 0);
@@ -141,7 +141,7 @@ test('rematch bounds the request and handles preflight/unsupported methods witho
 
 test('rematch validates server context and never returns private internals on failure', async () => {
   let generated = false;
-  for (const context of [null, {}, { room: null }, { room: { ...state().room, code: 'DIFFER' } }, { room: { ...state().room, size: 9 } }, { room: { ...state().room, round_id: 'private-bad-value' } }]) {
+  for (const context of [null, {}, { room: null }, { room: { ...state().room, code: 'DIFFER' } }, { room: { ...state().room, size: 11 } }, { room: { ...state().room, round_id: 'private-bad-value' } }]) {
     const handler = createRematchHandler({ ...base(), getRoom: async () => context, generate: () => { generated = true; return fixture; } });
     const response = await handler(request());
     assert.equal(response.status, 500);
@@ -168,4 +168,29 @@ test('database conflicts and bounded generation failures are retryable without r
   assert.deepEqual(await response.json(), { error: 'The room has already moved to another round. Reconnect to continue.' });
   const exhausted = createRematchHandler({ ...base(), generate: () => { throw new Error('Could not generate within the search budget'); } });
   assert.equal((await exhausted(request())).status, 503);
+});
+
+test('large grids can be chosen from either setup phase and retained for legacy rematches', async () => {
+  for (const size of [9, 10] as const) {
+    for (const phase of ['lobby', 'finished'] as const) {
+      let generated = 0, committed = 0;
+      const handler = createRematchHandler({
+        ...base(), getRoom: async () => ({ room: { ...state().room, size, status: phase } }),
+        generate: options => {
+          generated++; assert.equal(options.size, size); assert.match(options.seed, /^[a-f0-9-]{36}$/);
+          return { ...fixture, size, givens: Array(size * size).fill(0),
+            solution: Array.from({length:size*size}, (_, index) => (Math.floor(index / size) + index % size) % size + 1),
+            rightWalls: Array(size*size).fill(false), bottomWalls: Array(size*size).fill(false) };
+        },
+        prepareGrid: async (host, code, round, actualPhase, board) => {
+          committed++; assert.equal(host, HOST); assert.equal(code, CODE); assert.equal(round, ROUND);
+          assert.equal(actualPhase, phase); assert.equal(board.size, size); assert.equal(board.solution.length, size * size); return CODE;
+        },
+      });
+      const body = phase === 'finished' ? { code: CODE, round_id: ROUND } : { code: CODE, round_id: ROUND, phase, size, difficulty: 'Easy' };
+      const response = await handler(request(body));
+      assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: CODE });
+      assert.equal(generated, 1); assert.equal(committed, 1);
+    }
+  }
 });

@@ -112,8 +112,8 @@ export function getCandidates(puzzle: Puzzle, values: number[], index: number): 
 /** Authoring integrity check; uniqueness is checked separately by the library tests. */
 export function verifyPuzzle(puzzle: Puzzle): string[] {
   const errors: string[] = [];
-  if (!Number.isInteger(puzzle.size) || puzzle.size < 1 || puzzle.size > 9) {
-    return ['Board size must be an integer from 1 to 9.'];
+  if (!Number.isInteger(puzzle.size) || puzzle.size < 1 || puzzle.size > 10) {
+    return ['Board size must be an integer from 1 to 10.'];
   }
   const count = puzzle.size ** 2;
   for (const field of ['givens', 'solution', 'rightWalls', 'bottomWalls'] as const) {

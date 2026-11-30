@@ -84,7 +84,7 @@ test('grid votes are scoped advisory choices and only the host can apply a fresh
    assert.ok(!/"(?:solution|seed|generation|values|notes)"/.test(JSON.stringify(state)));
    state=await vote(GUEST,6,'Medium');assert.deepEqual(state.players.find(p=>p.user_id===GUEST)?.grid_vote,{size:6,difficulty:'Medium'});
    state=await vote(GUEST,null,null);assert.equal(state.players.find(p=>p.user_id===GUEST)?.grid_vote,null);
-   for(const [size,difficulty] of [[null,'Easy'],[5,null],[4,'Easy'],[9,'Hard'],[5,'Unknown']] as const)await assert.rejects(vote(GUEST,size,difficulty),/Choose a grid size/);
+   for(const [size,difficulty] of [[null,'Easy'],[5,null],[4,'Easy'],[11,'Hard'],[5,'Unknown']] as const)await assert.rejects(vote(GUEST,size,difficulty),/Choose a grid size/);
    assert.deepEqual((await read()).room,before.room);
    await assert.rejects(db.query('update public.numora_players set grid_vote_size=5 where room_id=$1 and user_id=$2',[state.room.id,GUEST]),/numora_player_grid_vote/);
    await db.query('update public.numora_players set active=false where room_id=$1 and user_id=$2',[state.room.id,HOST]);

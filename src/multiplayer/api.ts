@@ -81,7 +81,7 @@ export function explainError(error: unknown): string {
   if (/phase|voting.*(?:closed|available|lobby|finished)|grid choice.*changed/.test(text)) return 'Grid voting has changed. Reconnect to see the current choice.';
   if (/only.*host.*grid/.test(text)) return 'Only the room host can apply the grid choice.';
   if (/join.*before voting/.test(text)) return 'Rejoin this room before voting for a grid.';
-  if (/grid vote|grid size|grid difficulty/.test(text)) return 'Choose a grid size from 5 through 8 and a difficulty.';
+  if (/grid vote|grid size|grid difficulty/.test(text)) return 'Choose a grid size from 5 through 10 and a difficulty.';
   if (/only.*host.*(?:next|new|rematch|round|game)/.test(text)) return 'Only the room host can create the next game.';
   if (/(?:everyone|every player).*finish|finish.*(?:everyone|every player)|round.*(?:not finished|still running)/.test(text)) return 'Wait for everyone to finish or give up before creating the next game.';
   if (/spectat.*(?:finish|complet)|(?:finish|complet).*spectat|finish(?: or give up)? your (?:puzzle|race) before watch/.test(text)) return 'Finish or give up your race before watching another player.';
@@ -203,8 +203,8 @@ export function createCompetitionApi(client: SupabaseClient | null) {
   };
 
   function gridSettings(choice: { size: number; difficulty: Difficulty }) {
-    if (!choice || ![5, 6, 7, 8].includes(choice.size) || !['Easy', 'Medium', 'Hard'].includes(choice.difficulty)) {
-      throw new CompetitionInputError('Choose a grid size from 5 through 8 and a difficulty.');
+    if (!choice || ![5, 6, 7, 8, 9, 10].includes(choice.size) || !['Easy', 'Medium', 'Hard'].includes(choice.difficulty)) {
+      throw new CompetitionInputError('Choose a grid size from 5 through 10 and a difficulty.');
     }
     return { size: choice.size, difficulty: choice.difficulty };
   }
@@ -242,8 +242,8 @@ export function createCompetitionApi(client: SupabaseClient | null) {
 
   async function createRoom(options: { nickname: string; size: number; difficulty: Difficulty }): Promise<RoomState> {
     const nickname = normalizeNickname(options.nickname);
-    if (![5, 6, 7, 8].includes(options.size) || !['Easy', 'Medium', 'Hard'].includes(options.difficulty)) {
-      throw new CompetitionInputError('Choose a board size from 5 through 8 and a difficulty.');
+    if (![5, 6, 7, 8, 9, 10].includes(options.size) || !['Easy', 'Medium', 'Hard'].includes(options.difficulty)) {
+      throw new CompetitionInputError('Choose a board size from 5 through 10 and a difficulty.');
     }
     const service = requireClient();
     await getUserId();

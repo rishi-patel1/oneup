@@ -51,7 +51,7 @@ test('duplicate clues and values exceeding a segment length are rejected', () =>
 test('malformed shapes and clue arrays fail closed without throwing', () => {
   const malformed: SolverPuzzle[] = [
     { ...blankLatin, size: 0 },
-    { ...blankLatin, size: 10 },
+    { ...blankLatin, size: 11 },
     { ...blankLatin, givens: [1] },
     { ...blankLatin, givens: [NaN, ...Array<number>(8).fill(0)] },
     { ...blankLatin, givens: new Array<number>(9) },
@@ -130,4 +130,20 @@ test('ratings depend on solving steps, not stored answers, labels, board size or
 test('inconsistent clues are never reported as successfully rated', () => {
   const analysis = analyzeDifficulty({ ...blankLatin, givens: [1, 1, ...Array<number>(7).fill(0)] });
   assert.equal(analysis.solved, false);
+});
+
+
+test('nine- and ten-value domains count ambiguity and recover complete Latin boards', () => {
+  for (const size of [9, 10]) {
+    const empty: SolverPuzzle = { size, givens: Array(size * size).fill(0), rightWalls: Array(size * size).fill(false), bottomWalls: Array(size * size).fill(false) };
+    const ambiguous = solvePuzzle(empty, { limit: 2, maxNodes: 10_000 });
+    assert.equal(ambiguous.count, 2);
+    assert.equal(ambiguous.exhausted, false);
+    for (const answer of ambiguous.solutions) assert.equal(isSolved(asPuzzle(empty), answer), true);
+    const solution = Array.from({ length: size * size }, (_, i) => (Math.floor(i / size) + i % size) % size + 1);
+    const unique = solvePuzzle({ ...empty, givens: solution });
+    assert.equal(unique.count, 1);
+    assert.equal(unique.exhausted, false);
+    assert.deepEqual(unique.solutions[0], solution);
+  }
 });

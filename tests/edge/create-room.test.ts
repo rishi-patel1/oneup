@@ -33,7 +33,7 @@ test('unauthenticated callers and invalid settings cannot create or generate a r
   const noAuth = createRoomHandler({ ...dependencies, authenticate: async () => null });
   assert.equal((await noAuth(request({ nickname: 'Mira', size: 5, difficulty: 'Easy' }))).status, 401);
   const handler = createRoomHandler({ ...dependencies, authenticate: async () => ({ id: 'user' }) });
-  for (const body of [{ nickname: 'x', size: 5, difficulty: 'Easy' }, { nickname: 'Mira', size: 9, difficulty: 'Easy' }, { nickname: 'Mira', size: 5, difficulty: 'Unknown' }, null]) {
+  for (const body of [{ nickname: 'x', size: 5, difficulty: 'Easy' }, { nickname: 'Mira', size: 11, difficulty: 'Easy' }, { nickname: 'Mira', size: 5, difficulty: 'Unknown' }, null]) {
     assert.equal((await handler(request(body))).status, 400);
   }
   assert.equal(called, false);
@@ -59,5 +59,30 @@ test('the Edge generator is an exact Deno-import-compatible copy of the versione
     const shared = await readFile(new URL(`../../supabase/functions/_shared/${file}`, import.meta.url), 'utf8');
     const normalized = source.replace(/from '(\.\/(?:engine|solver))'/g, "from '$1.ts'");
     assert.equal(shared.split('\n').slice(2).join('\n'), normalized);
+  }
+});
+
+test('large-room requests forward 9×9 and 10×10 settings while keeping boards and answers server-side', async () => {
+  const template = generatePuzzle({ size: 5, difficulty: 'Easy', seed: 'large-create-template' });
+  for (const size of [9, 10] as const) {
+    let generated = 0, committed = 0;
+    const handler = createRoomHandler({
+      corsHeaders: headers, authenticate: async () => ({ id: 'verified-host' }),
+      generate: options => {
+        generated++; assert.equal(options.size, size); assert.match(options.seed, /^[a-f0-9-]{36}$/);
+        assert.notEqual(options.seed, 'forged-seed');
+        return { ...template, size, givens: Array(size * size).fill(0),
+          solution: Array.from({length:size*size}, (_, index) => (Math.floor(index / size) + index % size) % size + 1),
+          rightWalls: Array(size*size).fill(false), bottomWalls: Array(size*size).fill(false) };
+      },
+      createRoom: async (host, nickname, board) => {
+        committed++; assert.equal(host, 'verified-host'); assert.equal(nickname, 'Large Goose');
+        assert.equal(board.size, size); assert.equal(board.solution.length, size * size);
+        assert.equal(Math.max(...board.solution), size); return 'LARGE1';
+      },
+    });
+    const response = await handler(request({ nickname: 'Large Goose', size, difficulty: 'Easy', seed: 'forged-seed', puzzle: { solution: [10] } }));
+    assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: 'LARGE1' });
+    assert.equal(generated, 1); assert.equal(committed, 1);
   }
 });

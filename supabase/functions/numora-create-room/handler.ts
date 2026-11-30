@@ -36,11 +36,11 @@ export function createRoomHandler(dependencies: Dependencies) {
       if (nickname.length < 2 || nickname.length > 24 || /[\u0000-\u001f\u007f]/u.test(nickname)) {
         return reply(400, { error: 'Choose a nickname between 2 and 24 characters.' });
       }
-      if (![5, 6, 7, 8].includes(body.size as number) || !['Easy', 'Medium', 'Hard'].includes(body.difficulty as string)) {
-        return reply(400, { error: 'Choose a size from 5 to 8 and an Easy, Medium, or Hard puzzle.' });
+      if (![5, 6, 7, 8, 9, 10].includes(body.size as number) || !['Easy', 'Medium', 'Hard'].includes(body.difficulty as string)) {
+        return reply(400, { error: 'Choose a size from 5 to 10 and an Easy, Medium, or Hard puzzle.' });
       }
       const puzzle = (dependencies.generate ?? generatePuzzle)({
-        size: body.size as 5 | 6 | 7 | 8,
+        size: body.size as 5 | 6 | 7 | 8 | 9 | 10,
         difficulty: body.difficulty as Difficulty,
         seed: crypto.randomUUID(),
       });

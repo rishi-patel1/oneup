@@ -9,7 +9,7 @@ export interface BoardComparison {
 
 /** Compare editable entries with the viewer's verified completed board, never an answer key. */
 export function compareBoards(puzzle: PublicPuzzle, completed: readonly number[] | null | undefined, live: readonly number[]): BoardComparison | null {
-  if (!puzzle || !Number.isInteger(puzzle.size) || puzzle.size < 5 || puzzle.size > 8) return null;
+  if (!puzzle || !Number.isInteger(puzzle.size) || puzzle.size < 5 || puzzle.size > 10) return null;
   const count = puzzle.size ** 2;
   if (!Array.isArray(puzzle.givens) || puzzle.givens.length !== count ||
       !Array.isArray(puzzle.rightWalls) || puzzle.rightWalls.length !== count ||

@@ -47,6 +47,22 @@ test('comparison supports every available starter size without mutating boards o
   }
 });
 
+test('9×9 and 10×10 comparisons distinguish the highest values without changing blank pencil-note cells', () => {
+  for (const size of [9, 10]) {
+    const count = size * size;
+    const completed = Array.from({ length: count }, (_, index) => (Math.floor(index / size) + index % size) % size + 1);
+    const puzzle: PublicPuzzle = { id: `comparison-${size}`, title: 'Large grid', description: '', size, difficulty: 'Easy', givens: Array<number>(count).fill(0), rightWalls: Array<boolean>(count).fill(false), bottomWalls: Array<boolean>(count).fill(false) };
+    const live = Array<number>(count).fill(0);
+    live[size - 1] = size; // Highest value agrees with the completed Latin row.
+    live[size] = size; // Row 2, column 1 is 2 in the reference.
+    const result = compareBoards(puzzle, completed, live)!;
+    assert.deepEqual([...result.matching], [size - 1]);
+    assert.deepEqual([...result.differing], [size]);
+    assert.equal(result.remaining, count - 2);
+    assert.equal(compareBoards({ ...puzzle, size: 11 }, completed, live), null);
+  }
+});
+
 test('missing, incomplete, mismatched, clue-breaking, and rule-breaking reference boards fail closed', () => {
   const full = PUZZLES[0], puzzle = publicPuzzle(full);
   const incomplete = [...full.solution]; incomplete[2] = 0;

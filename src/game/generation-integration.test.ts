@@ -102,7 +102,7 @@ function canonicalWallLayout(puzzle: Puzzle) {
 }
 
 const generatedByGroup = new Map<string, Puzzle[]>();
-const sizes = [5, 6, 7, 8] as const;
+const sizes = [5, 6, 7, 8, 9, 10] as const;
 const difficulties: Difficulty[] = ['Easy', 'Medium', 'Hard'];
 const cases = sizes.flatMap(size => difficulties.map(difficulty => ({
   size, difficulty, seed: `integration-${size}-${difficulty}`,

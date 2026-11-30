@@ -17,7 +17,7 @@ interface GridChoicePanelProps {
   onApply: (choice: GridChoice) => void;
 }
 
-const SIZES = [5, 6, 7, 8] as const;
+const SIZES = [5, 6, 7, 8, 9, 10] as const;
 const LEVELS: Difficulty[] = ['Easy', 'Medium', 'Hard'];
 
 function playerVote(player?: RoomPlayer): GridChoice | null {

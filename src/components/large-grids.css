@@ -1,0 +1,8 @@
+.new-puzzle-form .size-options,.arena-entry-panel .size-options {grid-template-columns:repeat(3,minmax(0,1fr))}
+.number-pad[data-size="9"],.number-pad[data-size="10"] {grid-template-columns:repeat(5,minmax(0,1fr))}
+.puzzle-board[aria-colcount="10"] .cell-notes {grid-template-columns:repeat(4,minmax(0,1fr));column-gap:1px;font-size:clamp(8px,calc(85px / var(--size)),11px);inset:3px}
+@media(max-width:600px) {
+  .puzzle-board[aria-colcount="9"] .cell-value,.puzzle-board[aria-colcount="10"] .cell-value {font-size:clamp(15px,4.8vw,23px)}
+  .puzzle-board[aria-colcount="9"] .cell-notes {font-size:8px;inset:2px}
+  .puzzle-board[aria-colcount="10"] .cell-notes {font-size:7px;inset:1px;column-gap:0}
+}

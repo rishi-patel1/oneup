@@ -104,7 +104,7 @@ export default function NewPuzzleForm({ initialSize, initialDifficulty, onGenera
     <h2>Something new to solve.</h2>
     <p>Pick your pace. We’ll make a new puzzle with exactly one solution.</p>
     <fieldset disabled={generating}><legend>Board size</legend><div className="size-options">
-      {([5, 6, 7, 8] as const).map(value => <label className="generation-choice" key={value}><input type="radio" name="size" value={value} checked={size === value} onChange={() => setSize(value)} /><span>{value} × {value}</span></label>)}
+      {([5, 6, 7, 8, 9, 10] as const).map(value => <label className="generation-choice" key={value}><input type="radio" name="size" value={value} checked={size === value} onChange={() => setSize(value)} /><span>{value} × {value}</span></label>)}
     </div></fieldset>
     <fieldset disabled={generating}><legend>Difficulty</legend><div className="difficulty-options">
       {LEVELS.map(level => <label className="generation-choice" key={level.value}><input type="radio" name="difficulty" value={level.value} checked={difficulty === level.value} onChange={() => setDifficulty(level.value)} /><span><strong>{level.value}</strong><small>{level.description}</small></span></label>)}

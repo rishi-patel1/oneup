@@ -32,7 +32,7 @@ function assertSegmented(puzzle: Puzzle) {
 }
 
 test('new generated boards retain substantial segmentation at every size and difficulty', async t => {
-  for (const size of [5, 6, 7, 8] as const) {
+  for (const size of [5, 6, 7, 8, 9, 10] as const) {
     for (const difficulty of ['Easy', 'Medium', 'Hard'] as Difficulty[]) {
       await t.test(`${size} × ${size} ${difficulty}`, () => {
         const puzzle = generatePuzzle({ size, difficulty, seed: `quality-review-v1-${size}-${difficulty}-0` });

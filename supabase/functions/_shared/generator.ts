@@ -7,8 +7,10 @@ import { analyzeDifficulty, solvePuzzle, type DifficultyAnalysis } from './solve
 export const GENERATOR_VERSION = '2';
 export const SUPPORTED_GENERATOR_VERSIONS = ['1', '2'] as const;
 
+export type PuzzleSize = 5 | 6 | 7 | 8 | 9 | 10;
+
 export interface GenerationOptions {
-  size: 5 | 6 | 7 | 8;
+  size: PuzzleSize;
   difficulty: Difficulty;
   seed: string;
   version?: string;
@@ -43,7 +45,7 @@ export function normalizeSeed(seed: string): string {
 }
 
 function validateOptions(options: GenerationOptions): GenerationOptions & { version: string } {
-  if (![5, 6, 7, 8].includes(options.size)) throw new Error('Choose a board size from 5 through 8.');
+  if (![5, 6, 7, 8, 9, 10].includes(options.size)) throw new Error('Choose a board size from 5 through 10.');
   if (!Object.hasOwn(LEVEL, options.difficulty)) throw new Error('Choose Easy, Medium, or Hard.');
   if (options.version !== undefined && !SUPPORTED_GENERATOR_VERSIONS.includes(options.version as '1' | '2')) throw new Error('Choose a supported generator version.');
   return { ...options, seed: normalizeSeed(options.seed), version: options.version ?? GENERATOR_VERSION };

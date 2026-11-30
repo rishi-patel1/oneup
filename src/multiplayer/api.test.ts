@@ -95,6 +95,34 @@ test('room creation sends only settings and nickname, never a client puzzle or t
   assert.deepEqual(mock.rpcCalls[0], { name: 'numora_get_room', args: { p_code: 'ABC123' } });
 });
 
+test('9×9 and 10×10 settings and full-size private progress reach the existing server contracts', async () => {
+  for (const size of [9, 10]) {
+    const mock = mockClient(), api = createCompetitionApi(mock.service), count = size * size;
+    await api.createRoom({ nickname: 'Large Goose', size, difficulty: 'Easy' });
+    await api.rematchRoom('ABC123', roomId, { size, difficulty: 'Medium', phase: 'finished' });
+    await api.voteRoomGrid('ABC123', roomId, 'lobby', { size, difficulty: 'Hard' });
+    const values = Array<number>(count).fill(0), notes = Array.from({ length: count }, () => [] as number[]);
+    values[0] = size; notes[1] = [size, 1];
+    await api.saveProgress('ABC123', values, notes, roomId);
+    await api.submitSolution('ABC123', values, notes, roomId);
+    assert.deepEqual(mock.functionCalls, [
+      ['numora-create-room', { body: { nickname: 'Large Goose', size, difficulty: 'Easy' } }],
+      ['numora-rematch-room', { body: { code: 'ABC123', round_id: roomId, size, difficulty: 'Medium', phase: 'finished' } }],
+    ]);
+    assert.equal(mock.rpcCalls.find(call => call.name === 'numora_vote_grid')!.args.p_size, size);
+    for (const name of ['numora_save_progress', 'numora_submit_solution']) {
+      const args = mock.rpcCalls.find(call => call.name === name)!.args;
+      assert.equal((args.p_values as number[]).length, count);
+      assert.equal((args.p_values as number[])[0], size);
+      assert.deepEqual((args.p_notes as number[][])[1], [1, size]);
+      assert.equal('solution' in args, false);
+    }
+  }
+  const mock = mockClient(), api = createCompetitionApi(mock.service);
+  await assert.rejects(api.createRoom({ nickname: 'Large Goose', size: 11, difficulty: 'Easy' }), /size from 5 through 10/);
+  assert.equal(mock.counts().sessionReads, 0);
+});
+
 test('save and submit use private board snapshots without client elapsed times', async () => {
   const mock = mockClient(); const api = createCompetitionApi(mock.service);
   const values = Array<number>(25).fill(0), notes = Array.from({ length: 25 }, () => [] as number[]);
@@ -220,7 +248,7 @@ test('host grid choices send validated settings and expected phase to server gen
 
 test('bad grid settings, missing current rounds, and in-race phases fail before authentication', async () => {
   const mock = mockClient(), api = createCompetitionApi(mock.service);
-  for (const choice of [{ size: 4, difficulty: 'Easy' }, { size: 9, difficulty: 'Easy' }, { size: 5.5, difficulty: 'Easy' }, { size: 5, difficulty: 'Expert' }]) {
+  for (const choice of [{ size: 4, difficulty: 'Easy' }, { size: 11, difficulty: 'Easy' }, { size: 5.5, difficulty: 'Easy' }, { size: 5, difficulty: 'Expert' }]) {
     assert.throws(() => api.voteRoomGrid('ABC123', roomId, 'lobby', choice as never), /grid size/);
     await assert.rejects(api.rematchRoom('ABC123', roomId, { ...choice, phase: 'finished' } as never), /grid size/);
   }
@@ -235,12 +263,12 @@ test('bad grid settings, missing current rounds, and in-race phases fail before 
 test('grid voting and host-choice errors keep safe, specific feedback', () => {
   assert.match(explainError({ message: 'The grid voting phase has changed. Reconnect.' }), /voting has changed/);
   assert.match(explainError({ message: 'Only the room host can apply a grid choice.' }), /Only the room host can apply/);
-  assert.match(explainError({ message: 'Choose a grid size from 5 through 8 and a difficulty.' }), /grid size from 5 through 8/);
+  assert.match(explainError({ message: 'Choose a grid size from 5 through 8 and a difficulty.' }), /grid size from 5 through 10/);
   assert.match(explainError({ code: '42501', message: 'Join this room before voting for a grid.' }), /Rejoin this room before voting/);
   assert.match(explainError({ code: '42501', message: 'Only the room host can choose the final grid.' }), /Only the room host can apply/);
   assert.match(explainError({ code: '22023', message: 'Grid voting has moved to a different phase. Refresh the room and try again.' }), /voting has changed/);
   assert.match(explainError({ code: '22023', message: 'Grid choice has moved to a different phase. Refresh the room and try again.' }), /voting has changed/);
-  assert.match(explainError({ code: '22023', message: 'Choose a grid size from 5 to 8 and Easy, Medium, or Hard.' }), /grid size from 5 through 8/);
+  assert.match(explainError({ code: '22023', message: 'Choose a grid size from 5 to 8 and Easy, Medium, or Hard.' }), /grid size from 5 through 10/);
 });
 
 test('round-aware requests bind readiness, start, progress, finish, give up, leave, and spectating to one round', async () => {

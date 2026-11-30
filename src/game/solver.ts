@@ -35,7 +35,7 @@ interface Model {
 }
 
 type Work = Omit<DifficultyAnalysis, 'difficulty' | 'solved' | 'score'>;
-const POPCOUNT = Array.from({ length: 512 }, (_, value) => {
+const POPCOUNT = Array.from({ length: 1 << 10 }, (_, value) => {
   let count = 0;
   for (let bits = value; bits; bits &= bits - 1) count++;
   return count;
@@ -43,7 +43,7 @@ const POPCOUNT = Array.from({ length: 512 }, (_, value) => {
 const single = (mask: number) => mask !== 0 && (mask & (mask - 1)) === 0;
 
 function buildModel(puzzle: SolverPuzzle): Model | null {
-  if (!puzzle || !Number.isInteger(puzzle.size) || puzzle.size < 1 || puzzle.size > 9) return null;
+  if (!puzzle || !Number.isInteger(puzzle.size) || puzzle.size < 1 || puzzle.size > 10) return null;
   const { size, givens, rightWalls, bottomWalls } = puzzle;
   const count = size * size;
   if (![givens, rightWalls, bottomWalls].every(array => Array.isArray(array) && array.length === count)) return null;

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { getMistakes, getSegments, isSolved } from './game/engine';
 import { isArrowKey, nextEditableCell } from './game/board-navigation';
+import { getKeyboardNumber } from './game/keyboard-input';
 import { PUZZLES } from './game/puzzles';
 import { createSession, restoreSession, serializeSession, sessionReducer } from './game/session';
 import type { Puzzle } from './game/engine';
@@ -14,6 +15,7 @@ import { addGeneratedPuzzle, formatPuzzleCode, persistGeneratedLibrary, readGene
 import NewPuzzleForm from './components/NewPuzzleForm';
 import LearnPage from './components/LearnPage';
 import './components/solo.css';
+import './components/large-grids.css';
 import BrandMark from './components/BrandMark';
 import { APP_NAME, STORAGE_PREFIX } from './branding';
 import CompetitionPage from './components/CompetitionPage';
@@ -276,9 +278,7 @@ export default function App() {
         return;
       }
       if (event.altKey) return;
-      // Shift changes top-row digits into symbols (for example, 1 becomes !).
-      const shiftedDigit = event.shiftKey ? /^(?:Digit|Numpad)([1-8])$/.exec(event.code) : null;
-      const digit = shiftedDigit ? Number(shiftedDigit[1]) : /^[1-8]$/.test(event.key) ? Number(event.key) : null;
+      const digit = getKeyboardNumber(event, puzzle.size);
       if (digit !== null) {
         event.preventDefault();
         if (!event.repeat) enterNumber(digit, preferences.notesMode || event.shiftKey);
@@ -387,7 +387,7 @@ export default function App() {
 
             {session.status === 'completed' ? <div className="completion-panel"><div className="completion-title"><span><Trophy size={22} /></span><div><h3>A lovely bit of logic.</h3><p>Solved in {formatTime(session.elapsedMs)} · {session.hintsUsed} {session.hintsUsed === 1 ? 'hint' : 'hints'} · {session.checksUsed} {session.checksUsed === 1 ? 'check' : 'checks'}</p></div></div><button className="primary-button" onClick={() => { creationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); creationRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true }); }}>Create another puzzle</button></div>
               : <>
-                <div className="number-pad" style={{ '--numbers': puzzle.size } as React.CSSProperties} aria-label="Number pad">
+                <div className="number-pad" data-size={puzzle.size} style={{ '--numbers': puzzle.size } as React.CSSProperties} aria-label="Number pad">
                   {Array.from({ length: puzzle.size }, (_, i) => i + 1).map(n => <button key={n} onClick={event => enterNumber(n, preferences.notesMode || event.shiftKey)} disabled={!isPlaying || Boolean(puzzle.givens[selected])} className={notesMode ? 'note-key' : ''} aria-label={`${notesMode ? 'Toggle note' : 'Enter'} ${n}`}>{n}</button>)}
                 </div>
                 <div className="game-tools" aria-label="Puzzle tools">

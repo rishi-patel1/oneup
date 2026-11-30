@@ -136,3 +136,24 @@ test('only a truly solved board restores as completed', () => {
   assert.equal(restored?.status, 'completed');
   assert.equal(restored?.elapsedMs, 42000);
 });
+
+test('ten is a playable value and pencil note through undo, clear, and saved-session restore', () => {
+  const size = 10;
+  const large: Puzzle = { id: 'ten-value-session', title: 'Ten value session', size, difficulty: 'Easy', description: '',
+    givens: Array(100).fill(0), rightWalls: Array(100).fill(false), bottomWalls: Array(100).fill(false),
+    solution: Array.from({ length: 100 }, (_, i) => (Math.floor(i / size) + i % size) % size + 1) };
+  const initial = createSession(large);
+  const noted = sessionReducer(initial, { type: 'toggle-note', index: 9, value: 10, puzzle: large });
+  assert.deepEqual(noted.notes[9], [10]);
+  assert.deepEqual(restoreSession(large, serializeSession(noted))?.notes[9], [10]);
+  const entered = sessionReducer(noted, { type: 'set-value', index: 9, value: 10, puzzle: large });
+  assert.equal(entered.values[9], 10);
+  assert.deepEqual(entered.notes[9], []);
+  assert.equal(restoreSession(large, serializeSession(entered))?.values[9], 10);
+  const undone = sessionReducer(entered, { type: 'undo' });
+  assert.equal(undone.values[9], 0);
+  assert.deepEqual(undone.notes[9], [10]);
+  const cleared = sessionReducer(entered, { type: 'clear-cell', index: 9, puzzle: large });
+  assert.equal(cleared.values[9], 0);
+  assert.equal(sessionReducer(initial, { type: 'set-value', index: 9, value: 11, puzzle: large }), initial);
+});

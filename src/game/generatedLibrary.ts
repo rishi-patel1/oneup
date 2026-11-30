@@ -22,7 +22,7 @@ export function readGeneratedPuzzles(raw: unknown): GeneratedPuzzle[] {
     const generation = value.generation;
     if (!supportedVersion(generation.version) || typeof generation.seed !== 'string' ||
       !DIFFICULTIES.includes(generation.requestedDifficulty as Difficulty) ||
-      ![5, 6, 7, 8].includes(value.size as number) || typeof value.title !== 'string' || value.title.length > 80 ||
+      ![5, 6, 7, 8, 9, 10].includes(value.size as number) || typeof value.title !== 'string' || value.title.length > 80 ||
       typeof value.description !== 'string' || value.description.length > 300 ||
       !record(generation.rating) || generation.rating.difficulty !== value.difficulty || generation.rating.solved !== true) continue;
     if (['nakedSingles', 'hiddenSingles', 'nakedPairs', 'guesses', 'maxGuessDepth', 'score'].some(
@@ -66,7 +66,7 @@ export function isPuzzleCode(text: string): boolean {
 }
 
 export function parsePuzzleCode(text: string): GenerationOptions | null {
-  const match = /^[^:]+:([^:]+):([5-8]):(easy|medium|hard):(.+)$/i.exec(text.trim());
+  const match = /^[^:]+:([^:]+):([5-9]|10):(easy|medium|hard):(.+)$/i.exec(text.trim());
   if (!match || !isPuzzleCode(text) || !supportedVersion(match[1])) return null;
   try {
     const difficulty = DIFFICULTIES.find(level => level.toLowerCase() === match[3].toLowerCase())!;

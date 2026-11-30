@@ -3,7 +3,7 @@ import { getConflicts, type Difficulty, type Puzzle } from '../game/engine';
 export type PublicPuzzle = Omit<Puzzle, 'solution'>;
 export type RoomStatus = 'lobby' | 'racing' | 'finished';
 export type GridVotePhase = 'lobby' | 'finished';
-export interface GridChoice { size: 5 | 6 | 7 | 8; difficulty: Difficulty }
+export interface GridChoice { size: 5 | 6 | 7 | 8 | 9 | 10; difficulty: Difficulty }
 
 export interface RoomPlayer {
   user_id: string;
@@ -42,7 +42,7 @@ export interface PreviousRoundResult {
 
 export interface PreviousRound {
   round_id: string;
-  size: 5 | 6 | 7 | 8;
+  size: 5 | 6 | 7 | 8 | 9 | 10;
   difficulty: Difficulty;
   starts_at: string;
   finished_at: string;
@@ -61,7 +61,7 @@ export interface RoomState {
     code: string;
     host_id: string;
     status: RoomStatus;
-    size: 5 | 6 | 7 | 8;
+    size: 5 | 6 | 7 | 8 | 9 | 10;
     difficulty: Difficulty;
     starts_at: string | null;
     paused_at: string | null;
@@ -145,7 +145,7 @@ export class RoomDataError extends Error {
 }
 
 const levels: Difficulty[] = ['Easy', 'Medium', 'Hard'];
-const sizes = [5, 6, 7, 8];
+const sizes = [5, 6, 7, 8, 9, 10];
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const secretKeys = ['solution', 'seed', 'generation'];
 

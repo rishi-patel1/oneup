@@ -48,6 +48,53 @@ test('the room model validates public boards and makes independent snapshots', (
   assert.equal('solution' in parsed.puzzle!, false);
 });
 
+test('9×9 and 10×10 rooms retain large public boards, private progress, notes and archived settings', () => {
+  for (const size of [9, 10] as const) {
+    const count = size * size;
+    const raw = state();
+    Object.assign(raw.room, { size });
+    Object.assign(raw.puzzle, { size, givens: [size, ...Array<number>(count - 1).fill(0)], rightWalls: Array<boolean>(count).fill(false), bottomWalls: Array<boolean>(count).fill(false) });
+    Object.assign(raw.self, { values: [size, size, ...Array<number>(count - 2).fill(0)], notes: Array.from({ length: count }, (_, index) => index === 2 ? [size, 1] : []) });
+    raw.players[0].progress_count = count;
+    const archive = { ...previousRound(), size };
+    const parsed = parseRoomState({ ...raw, previous_round: archive });
+    assert.equal(parsed.room.size, size);
+    assert.equal(parsed.puzzle!.givens.length, count);
+    assert.equal(parsed.self!.values[1], size); // Rule-conflicting guesses are valid progress.
+    assert.deepEqual(parsed.self!.notes[2], [1, size]);
+    assert.equal(parsed.previous_round!.size, size);
+    assert.equal('solution' in parsed.puzzle!, false);
+    const live = parseSpectatorState({ room_id: roomId, player_id: guest, values: raw.self.values, notes: raw.self.notes, updated_at: now, server_now: raw.server_now }, guest, raw.puzzle);
+    assert.equal(live.values.length, count);
+    assert.deepEqual(live.notes[2], [1, size]);
+    raw.players[0].progress_count = count + 1;
+    assert.throws(() => parseRoomState(raw), RoomDataError);
+
+    const lobby = { ...raw, self: null, puzzle: null };
+    Object.assign(lobby.room, { status: 'lobby', starts_at: null });
+    Object.assign(lobby.players[0], { progress_count: 0, grid_vote: { size, difficulty: 'Hard' } });
+    assert.equal(parseRoomState(lobby).players[0].grid_vote!.size, size);
+    Object.assign(lobby.players[0], { grid_vote: { size: 11, difficulty: 'Hard' } });
+    assert.throws(() => parseRoomState(lobby), RoomDataError);
+  }
+});
+
+test('large progress accepts all ten note candidates and rejects unsupported sizes or values', () => {
+  const values = Array<number>(100).fill(0), notes = Array.from({ length: 100 }, () => [] as number[]);
+  values[0] = 10;
+  notes[1] = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+  const parsed = normalizeProgress(values, notes);
+  assert.equal(parsed.values[0], 10);
+  assert.deepEqual(parsed.notes[1], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.deepEqual(notes[1], [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.throws(() => normalizeProgress(Array(121).fill(0), Array.from({ length: 121 }, () => [])));
+  const invalid = [...values]; invalid[0] = 11;
+  assert.throws(() => normalizeProgress(invalid, notes));
+  const small = Array<number>(81).fill(0); small[0] = 10;
+  assert.throws(() => normalizeProgress(small, Array.from({ length: 81 }, () => [])));
+  assert.throws(() => parseRoomState({ ...state(), room: { ...state().room, size: 11 } }), RoomDataError);
+});
+
 test('spectator and away flags use server state with safe defaults for older responses', () => {
   const initial = parseRoomState(state());
   assert.equal(initial.players[0].is_spectator, false);
@@ -154,7 +201,7 @@ test('previous-round results survive roster changes with independent snapshots a
 
 test('previous-round results reject current tokens, malformed settings and impossible archive times', () => {
   for (const patch of [
-    { round_id: roomId }, { round_id: 'invalid' }, { size: 4 }, { size: 9 }, { difficulty: 'Extreme' },
+    { round_id: roomId }, { round_id: 'invalid' }, { size: 4 }, { size: 11 }, { difficulty: 'Extreme' },
     { starts_at: null }, { starts_at: 'not a date' }, { starts_at: '2026-11-19T12:00:00.000Z' },
     { finished_at: null }, { finished_at: '2026-11-19T12:00:02.000Z' }, { results: null }, { results: {} },
     { solution: [1] }, { seed: 'hidden' }, { generation: {} }, { values: [1] }, { notes: [[]] }, { chat: ['hello'] },
@@ -281,7 +328,7 @@ test('grid votes are public settings for the current lobby or finished round, wi
 });
 
 test('grid vote DTOs reject malformed, secret-bearing and in-race ballots', () => {
-  const invalids: unknown[] = [false, [], 8, {}, { size: 4, difficulty: 'Easy' }, { size: 9, difficulty: 'Easy' },
+  const invalids: unknown[] = [false, [], 8, {}, { size: 4, difficulty: 'Easy' }, { size: 11, difficulty: 'Easy' },
     { size: '5', difficulty: 'Easy' }, { size: 5.5, difficulty: 'Easy' }, { size: 5, difficulty: 'Expert' },
     { size: 5, difficulty: null }, { size: 5, difficulty: 'Easy', seed: 'hidden' },
     { size: 5, difficulty: 'Easy', solution: [] }, { size: 5, difficulty: 'Easy', metadata: {} }];

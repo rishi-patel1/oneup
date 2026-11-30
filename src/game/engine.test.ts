@@ -171,3 +171,17 @@ for (const puzzle of PUZZLES) {
     assert.equal(countSolutions(puzzle), 1);
   });
 }
+
+test('ten-value boards verify and validate rule conflicts without confusing ten with an empty cell', () => {
+  const size = 10;
+  const large: Puzzle = { id: 'ten-value-engine', title: 'Ten value engine', size, difficulty: 'Easy', description: '',
+    givens: Array(100).fill(0), rightWalls: Array(100).fill(false), bottomWalls: Array(100).fill(false),
+    solution: Array.from({ length: 100 }, (_, i) => (Math.floor(i / size) + i % size) % size + 1) };
+  assert.deepEqual(verifyPuzzle(large), []);
+  assert.equal(isSolved(large, large.solution), true);
+  const values = Array(100).fill(0); values[9] = 10;
+  assert.equal(getMistakes(large, values).size, 0);
+  values[8] = 10;
+  assert.deepEqual([...getMistakes(large, values)].sort((a, b) => a - b), [8, 9]);
+  assert.ok(verifyPuzzle({ ...large, size: 11 }).some(error => error.includes('size')));
+});

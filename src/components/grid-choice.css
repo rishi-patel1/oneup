@@ -21,7 +21,7 @@
 .grid-choice-panel fieldset {border:0;padding:0;min-width:0;margin:18px 0 0}
 .grid-choice-panel legend {padding:0;margin-bottom:9px;font-size:14px;font-weight:500;color:var(--muted)}
 .grid-choice-sizes,.grid-choice-levels {display:grid;gap:8px}
-.grid-choice-sizes {grid-template-columns:repeat(4,minmax(0,1fr))}
+.grid-choice-sizes {grid-template-columns:repeat(3,minmax(0,1fr))}
 .grid-choice-levels {grid-template-columns:repeat(3,minmax(0,1fr))}
 .grid-choice-option {position:relative;display:block;cursor:pointer;min-width:0}
 .grid-choice-option input {position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}

@@ -46,9 +46,9 @@ export function createRematchHandler(dependencies: Dependencies) {
       // Legacy rematches keep their existing settings and require a finished race.
       const phase = body.phase === undefined ? 'finished' : body.phase;
       if (phase !== 'lobby' && phase !== 'finished') return reply(400, { error: 'Choose a lobby or finished-round grid phase.' });
-      if ((body.size !== undefined && ![5, 6, 7, 8].includes(body.size as number)) ||
+      if ((body.size !== undefined && ![5, 6, 7, 8, 9, 10].includes(body.size as number)) ||
         (body.difficulty !== undefined && !['Easy', 'Medium', 'Hard'].includes(body.difficulty as string))) {
-        return reply(400, { error: 'Choose a grid size from 5 through 8 and a difficulty.' });
+        return reply(400, { error: 'Choose a grid size from 5 through 10 and a difficulty.' });
       }
 
       // Check the caller's scoped membership and host status before generating a board.
@@ -62,11 +62,11 @@ export function createRematchHandler(dependencies: Dependencies) {
       }
       if (room.round_id.toLowerCase() !== roundId) return reply(409, { error: 'The room has already moved to another round. Reconnect to continue.' });
       if (room.status !== phase) return reply(409, { error: 'The grid voting phase has changed. Reconnect to see the current choice.' });
-      if (![5, 6, 7, 8].includes(room.size as number) || !['Easy', 'Medium', 'Hard'].includes(room.difficulty as string)) {
+      if (![5, 6, 7, 8, 9, 10].includes(room.size as number) || !['Easy', 'Medium', 'Hard'].includes(room.difficulty as string)) {
         throw new Error('Unexpected room settings.');
       }
       const puzzle = (dependencies.generate ?? generatePuzzle)({
-        size: (body.size ?? room.size) as 5 | 6 | 7 | 8,
+        size: (body.size ?? room.size) as 5 | 6 | 7 | 8 | 9 | 10,
         difficulty: (body.difficulty ?? room.difficulty) as Difficulty,
         seed: crypto.randomUUID(),
       });

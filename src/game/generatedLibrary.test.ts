@@ -65,3 +65,16 @@ test('expiring a generated board removes its session without touching starter or
   assert.deepEqual(JSON.parse(values.get('oneup:v1:generated')!), [puzzle]);
   assert.equal(persistGeneratedLibrary({ setItem: () => { throw new Error('storage blocked'); }, removeItem: () => {} }, [puzzle], [], 'oneup:v1:'), false);
 });
+
+
+test('nine- and ten-cell puzzle codes and cached boards roundtrip without truncating the size', () => {
+  for (const size of [9, 10] as const) {
+    const options = { size, difficulty: 'Easy' as const, seed: `large-code-${size}:café` };
+    const puzzle = generatePuzzle(options);
+    const code = formatPuzzleCode(puzzle);
+    assert.deepEqual(parsePuzzleCode(code), options);
+    assert.deepEqual(generatePuzzle(parsePuzzleCode(code)!), puzzle);
+    assert.deepEqual(readGeneratedPuzzles([puzzle]), [puzzle]);
+  }
+  for (const size of ['0', '09', '010', '11', '99']) assert.equal(parsePuzzleCode(`numora:2:${size}:easy:seed`), null);
+});
