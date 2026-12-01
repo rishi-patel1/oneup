@@ -27,6 +27,7 @@ export type SessionAction =
   | { type: 'resume' }
   | { type: 'complete' }
   | { type: 'check' }
+  | { type: 'reset-board'; puzzle: Puzzle }
   | { type: 'reset'; puzzle: Puzzle };
 
 const HISTORY_LIMIT = 100;
@@ -69,11 +70,24 @@ function changed(state: Session, next: Snapshot): Session {
   };
 }
 
-/** All edits are immutable and one undo step; assistance counts cannot be undone. */
+/** Cell edits are immutable undo steps; board resets clear history and preserve timing. */
 export function sessionReducer(state: Session, action: SessionAction): Session {
   switch (action.type) {
     case 'reset':
       return createSession(action.puzzle);
+    case 'reset-board': {
+      if (state.status !== 'playing' || state.puzzleId !== action.puzzle.id) return state;
+      if (!state.history.length && !state.future.length
+        && state.values.every((value, index) => value === action.puzzle.givens[index])
+        && state.notes.every(notes => notes.length === 0)) return state;
+      return {
+        ...state,
+        values: [...action.puzzle.givens],
+        notes: Array.from({ length: action.puzzle.size * action.puzzle.size }, () => []),
+        history: [],
+        future: [],
+      };
+    }
     case 'pause':
       return state.status === 'playing' ? { ...state, status: 'paused' } : state;
     case 'resume':

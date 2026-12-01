@@ -708,6 +708,14 @@
 .arena-tools>button {
   min-width:54px
 }
+.arena-board-reset {margin:0 0 16px;text-align:center}
+.arena-reset-button {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:6px 12px;font-size:12px;color:var(--muted)}
+.arena-reset-button:hover:not(:disabled) {color:var(--accent)}
+.arena-board-reset section {padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--soft);text-align:left}
+.arena-board-reset h3 {font-size:16px;margin-bottom:8px}
+.arena-board-reset p {font-size:12px;line-height:1.7;color:var(--muted)}
+.arena-board-reset section>div {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin-top:15px}
+.arena-board-reset section button {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:10px 13px;font-size:12px}
 .arena-submit {
   width:100%;
   font-size:13px

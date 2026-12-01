@@ -1,17 +1,11 @@
-.room-reactions {margin:0 0 24px;color:var(--text)}
+.room-reactions {margin:0 0 16px;color:var(--text)}
 .room-reactions-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:30px;margin-bottom:5px}
 .room-reactions-heading>span {font-size:9px;font-weight:650;letter-spacing:1.5px;color:var(--muted)}
 .room-reactions-heading>button {display:inline-flex;align-items:center;gap:5px;font-size:11px;min-height:30px;padding:4px 0;color:var(--muted)}
 .room-reactions-heading>button:hover {color:var(--accent)}
-.room-reactions-feed {height:64px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;pointer-events:none;overflow:hidden}
-.room-reaction-card {display:flex;align-items:center;gap:12px;min-width:0;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);animation:room-reaction-arrive .24s ease-out;overflow:hidden}
-.room-reaction-emoji {flex-shrink:0;font-size:29px;line-height:1.1}
-.room-reaction-card>div {min-width:0}
-.room-reaction-card strong {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;line-height:1.5}
-.room-reaction-card p {display:flex;align-items:baseline;gap:4px;font-size:11px;color:var(--muted);line-height:1.6;min-width:0}
-.room-reaction-card p>span:not([aria-hidden]) {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.room-reaction-target {font-weight:550}
-.room-reactions-empty {display:flex;align-items:center;grid-column:1/-1;font-size:12px;color:var(--muted);line-height:1.6;padding:10px 15px;border:1px dashed var(--line);border-radius:12px}
+.room-reactions-effects {position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;contain:layout paint style}
+.room-reactions-effects * {pointer-events:none!important}
+.room-reactions-announcements {position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
 .room-reactions-picker {margin-top:13px;padding:15px 17px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
 .room-reactions-picker-heading {display:flex;justify-content:space-between;align-items:baseline;gap:14px;font-size:12px;line-height:1.6;margin-bottom:11px;min-width:0}
 .room-reactions-picker-heading>span {min-width:0;overflow-wrap:anywhere}
@@ -19,22 +13,15 @@
 .room-reactions-picker-heading small {font-size:11px;color:var(--muted);flex-shrink:0;font-variant-numeric:tabular-nums}
 .room-reaction-options {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px}
 .room-reaction-options>button {display:flex;align-items:center;justify-content:center;gap:7px;min-height:43px;min-width:0;padding:8px 9px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-size:11px;line-height:1.4;text-align:center;transition:background .15s,border-color .15s}
-.room-reaction-options>button>span:first-child {font-size:21px;line-height:1.1;flex-shrink:0}
+.room-reaction-options>button>.reaction-glyph {width:32px;height:32px;flex-shrink:0}
 .room-reaction-options>button:hover:not(:disabled) {background:var(--soft);border-color:var(--accent)}
 .room-reaction-options>button:disabled {opacity:.5}
 .room-reactions-error {font-size:12px;color:var(--danger);line-height:1.6;margin-top:10px}
-@keyframes room-reaction-arrive {from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:translateY(0)}}
 @media(max-width:1000px) {
   .room-reaction-options {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
 @media(max-width:600px) {
   .room-reactions {margin-bottom:19px}
-  .room-reactions-feed {height:112px;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(2,52px);gap:8px}
-  .room-reaction-card {gap:10px;padding:6px 11px;border-radius:10px}
-  .room-reaction-card strong {font-size:12px}
-  .room-reaction-card p {font-size:10px;line-height:1.4}
-  .room-reaction-emoji {font-size:25px}
-  .room-reactions-empty {grid-row:1/-1;font-size:11px;padding:10px 12px;border-radius:10px}
   .room-reactions-picker {padding:13px}
   .room-reactions-picker-heading {align-items:flex-start;gap:8px;font-size:11px}
   .room-reactions-picker-heading small {max-width:118px;font-size:10px;text-align:right}
@@ -42,6 +29,5 @@
   .room-reaction-options>button {flex-direction:column;gap:6px;min-height:65px;padding:8px 5px;font-size:10px}
 }
 @media(prefers-reduced-motion:reduce) {
-  .room-reaction-card {animation:none}
   .room-reaction-options>button {transition:none}
 }

@@ -1,0 +1,69 @@
+.reaction-animation,.reaction-animation * {pointer-events:none!important;user-select:none}
+.reaction-animation {position:absolute;inset:0;overflow:clip;animation:reaction-effect-life 6s linear var(--reaction-delay) both}
+.reaction-animation-actor {position:absolute;display:block;width:100px;height:100px;will-change:transform}
+.reaction-glyph {display:block;width:100%;height:100%;overflow:visible}
+.reaction-animation--snail .reaction-animation-actor {left:0;bottom:calc(env(safe-area-inset-bottom,0px) + 24px + var(--reaction-lane)*76px);animation:reaction-snail-cross 6s linear var(--reaction-delay) both}
+.reaction-animation--snail .reaction-glyph {animation:reaction-snail-bob .7s ease-in-out infinite}
+.reaction-animation .reaction-snail-shell {transform-box:fill-box;transform-origin:center;animation:reaction-shell-roll 1.4s ease-in-out infinite}
+.reaction-animation--goose .reaction-animation-actor {left:0;top:calc(env(safe-area-inset-top,0px) + 56px + var(--reaction-lane)*82px);animation:reaction-goose-cross 6s linear var(--reaction-delay) both}
+.reaction-animation--goose .reaction-glyph {animation:reaction-goose-waddle .36s ease-in-out infinite alternate}
+.reaction-animation .reaction-goose-wing {transform-box:fill-box;transform-origin:25% 30%;animation:reaction-goose-flap .36s ease-in-out infinite alternate}
+.reaction-animation .reaction-goose-foot {transform-box:fill-box;transform-origin:top;animation:reaction-goose-step .36s ease-in-out infinite alternate}
+.reaction-animation .reaction-goose-foot--back {animation-direction:alternate-reverse}
+.reaction-honk-ring {position:absolute;right:-11px;top:20px;width:17px;height:26px;border:3px solid #d9a34e;border-left:0;border-radius:0 70% 70% 0;animation:reaction-honk 1s ease-out infinite}
+.reaction-honk-ring--second {animation-delay:.22s}
+.reaction-animation--thinking .reaction-animation-actor {right:calc(env(safe-area-inset-right,0px) + 25px);top:calc(env(safe-area-inset-top,0px) + 94px + var(--reaction-lane)*118px);animation:reaction-corner-enter 6s ease-out var(--reaction-delay) both}
+.reaction-animation--thinking .reaction-glyph {animation:reaction-brain-float 1.5s ease-in-out infinite}
+.reaction-thought {position:absolute;border:2.5px solid #31453a;background:#d1e4d5;border-radius:50%;animation:reaction-thought-orbit 2s ease-in-out infinite}
+.reaction-thought--one {width:10px;height:10px;left:-5px;top:57px}
+.reaction-thought--two {width:16px;height:16px;left:-18px;top:29px;animation-delay:.15s}
+.reaction-thought--three {width:23px;height:23px;left:-12px;top:-3px;animation-delay:.3s}
+.reaction-animation--tea .reaction-animation-actor {right:calc(env(safe-area-inset-right,0px) + 24px);bottom:calc(env(safe-area-inset-bottom,0px) + 32px + var(--reaction-lane)*120px);animation:reaction-corner-enter 6s ease-out var(--reaction-delay) both}
+.reaction-animation .reaction-tea-steam {animation:reaction-steam-rise 1.7s ease-in-out infinite}
+.reaction-animation .reaction-tea-tag {transform-box:fill-box;transform-origin:top;animation:reaction-teabag-swing 1.3s ease-in-out infinite alternate}
+.reaction-animation--popcorn .reaction-animation-actor {left:calc(env(safe-area-inset-left,0px) + 28px);bottom:calc(env(safe-area-inset-bottom,0px) + 34px + var(--reaction-lane)*120px);animation:reaction-bucket-enter 6s ease-out var(--reaction-delay) both}
+.reaction-animation--popcorn .reaction-glyph {animation:reaction-bucket-jump .75s ease-in-out infinite}
+.reaction-popcorn-kernel {position:absolute;left:43px;top:30px;width:13px;height:13px;border:2px solid #8b7848;border-radius:45% 60% 40% 55%;background:#fff1b2;box-shadow:5px -3px 0 -1px #fff1b2,-3px -4px 0 -1px #fff1b2;animation:reaction-particle-pop 1.6s cubic-bezier(.2,.6,.4,1) var(--particle-delay) infinite both}
+.reaction-animation--hype .reaction-animation-actor {left:calc(env(safe-area-inset-left,0px) + 30px);top:calc(env(safe-area-inset-top,0px) + 86px + var(--reaction-lane)*124px);animation:reaction-bucket-enter 6s ease-out var(--reaction-delay) both}
+.reaction-animation--hype .reaction-glyph {transform-origin:50% 100%;animation:reaction-flame-dance .65s ease-in-out infinite alternate}
+.reaction-confetti {position:absolute;left:47px;top:43px;width:7px;height:15px;border-radius:2px;background:#d58d78;animation:reaction-particle-pop 1.9s cubic-bezier(.2,.6,.4,1) var(--particle-delay) infinite both}
+.reaction-confetti--1 {background:#7eae9b;width:10px;height:10px;border-radius:50%}
+.reaction-confetti--2 {background:#e8c36e;transform:rotate(30deg)}
+@keyframes reaction-effect-life {0% {opacity:0} 5%,83% {opacity:1} 100% {opacity:0}}
+@keyframes reaction-snail-cross {from {transform:translateX(-115px)} to {transform:translateX(calc(100vw + 15px))}}
+@keyframes reaction-goose-cross {from {transform:translateX(calc(100vw + 10px)) scaleX(-1)} to {transform:translateX(-115px) scaleX(-1)}}
+@keyframes reaction-snail-bob {0%,100% {transform:translateY(0)} 50% {transform:translateY(-3px)}}
+@keyframes reaction-shell-roll {0%,100% {transform:rotate(-5deg)} 50% {transform:rotate(5deg)}}
+@keyframes reaction-goose-waddle {from {transform:translateY(0) rotate(-5deg)} to {transform:translateY(-5px) rotate(5deg)}}
+@keyframes reaction-goose-flap {from {transform:rotate(-12deg)} to {transform:rotate(14deg)}}
+@keyframes reaction-goose-step {from {transform:rotate(-13deg)} to {transform:rotate(18deg)}}
+@keyframes reaction-honk {0% {opacity:0;transform:translateX(-5px) scale(.6)} 22% {opacity:.85} 100% {opacity:0;transform:translateX(18px) scale(1.35)}}
+@keyframes reaction-corner-enter {0% {transform:translateX(130px) rotate(12deg)} 12%,86% {transform:translateX(0) rotate(0)} 100% {transform:translateX(130px) rotate(-8deg)}}
+@keyframes reaction-bucket-enter {0% {transform:translateX(-145px) rotate(-12deg)} 12%,86% {transform:translateX(0) rotate(0)} 100% {transform:translateX(-145px) rotate(8deg)}}
+@keyframes reaction-brain-float {0%,100% {transform:translateY(0) rotate(-4deg)} 50% {transform:translateY(-9px) rotate(4deg)}}
+@keyframes reaction-thought-orbit {0%,100% {transform:translate(0,0) scale(.9)} 50% {transform:translate(-5px,-8px) scale(1.08)}}
+@keyframes reaction-steam-rise {0% {opacity:.2;transform:translateY(5px)} 45% {opacity:.8} 100% {opacity:0;transform:translateY(-10px)}}
+@keyframes reaction-teabag-swing {from {transform:rotate(-7deg)} to {transform:rotate(7deg)}}
+@keyframes reaction-bucket-jump {0%,100% {transform:translateY(0) rotate(-3deg)} 45% {transform:translateY(-7px) rotate(4deg)}}
+@keyframes reaction-particle-pop {0% {opacity:0;transform:translate(0,12px) scale(.3) rotate(0)} 14% {opacity:1} 74% {opacity:1} 100% {opacity:0;transform:translate(var(--particle-x),var(--particle-y)) scale(.8) rotate(var(--particle-turn))}}
+@keyframes reaction-flame-dance {from {transform:scale(.94,1.03) rotate(-4deg)} to {transform:scale(1.04,.96) rotate(4deg)}}
+@media(max-width:600px) {
+  .reaction-animation-actor {width:76px;height:76px}
+  .reaction-animation--snail .reaction-animation-actor {bottom:calc(env(safe-area-inset-bottom,0px) + 30px + var(--reaction-lane)*60px)}
+  .reaction-animation--goose .reaction-animation-actor {top:calc(env(safe-area-inset-top,0px) + 70px + var(--reaction-lane)*64px)}
+  .reaction-animation--thinking .reaction-animation-actor {right:calc(env(safe-area-inset-right,0px) + 14px);top:calc(env(safe-area-inset-top,0px) + 100px + var(--reaction-lane)*96px)}
+  .reaction-animation--tea .reaction-animation-actor {right:calc(env(safe-area-inset-right,0px) + 12px);bottom:calc(env(safe-area-inset-bottom,0px) + 66px + var(--reaction-lane)*94px)}
+  .reaction-animation--popcorn .reaction-animation-actor {left:calc(env(safe-area-inset-left,0px) + 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 62px + var(--reaction-lane)*94px)}
+  .reaction-animation--hype .reaction-animation-actor {left:calc(env(safe-area-inset-left,0px) + 14px);top:calc(env(safe-area-inset-top,0px) + 104px + var(--reaction-lane)*96px)}
+  .reaction-honk-ring {right:-9px;top:14px;width:13px;height:20px}
+  .reaction-popcorn-kernel,.reaction-confetti {left:32px;top:25px}
+  .reaction-thought--one {left:0;top:45px}
+  .reaction-thought--two {left:-12px;top:24px}
+  .reaction-thought--three {left:-8px;top:-5px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .reaction-animation * {animation:none!important;will-change:auto}
+  .reaction-animation .reaction-animation-actor {left:auto;top:auto;right:calc(env(safe-area-inset-right,0px) + 16px);bottom:calc(env(safe-area-inset-bottom,0px) + 70px + var(--reaction-lane)*74px);width:64px;height:64px;transform:none}
+  .reaction-animation .reaction-honk-ring,.reaction-animation .reaction-thought,.reaction-animation .reaction-popcorn-kernel,.reaction-animation .reaction-confetti {display:none}
+  .reaction-animation {animation-name:reaction-effect-life}
+}

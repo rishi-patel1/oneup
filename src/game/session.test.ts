@@ -94,6 +94,48 @@ test('paused and completed sessions freeze time and editing', () => {
   assert.deepEqual(sessionReducer(state, { type: 'reset', puzzle }), createSession(puzzle));
 });
 
+test('board reset preserves clocks and assistance while removing entries, notes and both undo branches', () => {
+  let state = sessionReducer(createSession(puzzle), { type: 'tick', deltaMs: 42000 });
+  state = sessionReducer(state, { type: 'hint', index: 1, puzzle });
+  state = sessionReducer(state, { type: 'check' });
+  state = sessionReducer(state, { type: 'toggle-note', index: 2, value: 3, puzzle });
+  state = entered(state, 3, 2);
+  state = sessionReducer(state, { type: 'undo' });
+  assert.ok(state.history.length && state.future.length);
+  const before = JSON.stringify(state);
+  const cleared = sessionReducer(state, { type: 'reset-board', puzzle });
+  assert.equal(JSON.stringify(state), before);
+  assert.deepEqual(cleared.values, puzzle.givens);
+  assert.notEqual(cleared.values, puzzle.givens);
+  assert.ok(cleared.notes.every(notes => notes.length === 0));
+  assert.deepEqual(cleared.history, []);
+  assert.deepEqual(cleared.future, []);
+  assert.equal(cleared.elapsedMs, 42000);
+  assert.equal(cleared.hintsUsed, 1);
+  assert.equal(cleared.checksUsed, 1);
+  assert.equal(cleared.puzzleId, state.puzzleId);
+  assert.equal(cleared.status, 'playing');
+  assert.equal(sessionReducer(cleared, { type: 'undo' }), cleared);
+  assert.equal(sessionReducer(cleared, { type: 'redo' }), cleared);
+});
+
+test('board reset ignores untouched, foreign, paused and completed sessions but clears an empty board’s redo history', () => {
+  const initial = createSession(puzzle);
+  assert.equal(sessionReducer(initial, { type: 'reset-board', puzzle }), initial);
+  const dirty = entered(initial, 1, 2);
+  assert.equal(sessionReducer(dirty, { type: 'reset-board', puzzle: { ...puzzle, id: 'other' } }), dirty);
+  for (const status of ['paused', 'completed'] as const) {
+    const frozen = { ...dirty, status };
+    assert.equal(sessionReducer(frozen, { type: 'reset-board', puzzle }), frozen);
+  }
+  const undone = sessionReducer(dirty, { type: 'undo' });
+  assert.deepEqual(undone.values, puzzle.givens);
+  assert.equal(undone.future.length, 1);
+  const cleared = sessionReducer(undone, { type: 'reset-board', puzzle });
+  assert.notEqual(cleared, undone);
+  assert.equal(sessionReducer(cleared, { type: 'redo' }), cleared);
+});
+
 test('history is bounded and serialized saves roundtrip without shared mutable arrays', () => {
   let state = createSession(puzzle);
   for (let move = 0; move < 150; move += 1) state = entered(state, 1, move % 2 === 0 ? 2 : 3);
@@ -155,5 +197,10 @@ test('ten is a playable value and pencil note through undo, clear, and saved-ses
   assert.deepEqual(undone.notes[9], [10]);
   const cleared = sessionReducer(entered, { type: 'clear-cell', index: 9, puzzle: large });
   assert.equal(cleared.values[9], 0);
+  const reset = sessionReducer(noted, { type: 'reset-board', puzzle: large });
+  assert.deepEqual(reset.values, large.givens);
+  assert.equal(reset.notes.length, 100);
+  assert.ok(reset.notes.every(notes => notes.length === 0));
+  assert.deepEqual(reset.history, []);
   assert.equal(sessionReducer(initial, { type: 'set-value', index: 9, value: 11, puzzle: large }), initial);
 });
