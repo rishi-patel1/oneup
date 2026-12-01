@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../utils/supabase';
 import type { Difficulty } from '../game/engine';
+import { isReactionKind, parseRoomReactions, type ReactionKind, type RoomReactionsState } from './reactions';
 import {
   CompetitionInputError, RoomDataError, isUuid, normalizeChatMessage, normalizeNickname, normalizeProgress,
   normalizeRoomCode, parseRoomChat, parseRoomState, parseSpectatorState, type GridVotePhase, type PublicPuzzle, type RoomChatState, type RoomState, type SpectatorState,
@@ -8,6 +9,7 @@ import {
 
 export type { ChatMessage, GridChoice, GridVotePhase, PreviousRound, PreviousRoundResult, PublicPuzzle, RoomChatState, RoomPlayer, RoomResult, RoomState, SpectatorState } from './model';
 export { isPlayerDone, normalizeChatMessage } from './model';
+export type { ReactionKind, RoomReaction, RoomReactionsState } from './reactions';
 export { isSupabaseConfigured };
 
 class CompetitionError extends Error {}
@@ -61,6 +63,14 @@ export function explainError(error: unknown): string {
   if (error instanceof CompetitionError || error instanceof CompetitionInputError || error instanceof RoomDataError) return error.message;
   const { message, code, status } = errorDetails(error);
   const text = `${code} ${message}`.toLowerCase();
+  if (/reaction.*(?:cooldown|wait|too many|four seconds|4 seconds)|wait.*before.*react|wait (?:four|4) seconds between reactions/.test(text)) return 'Give it a moment. Reactions are available every 4 seconds.';
+  if (/reaction.*retry.*(?:different|changed|match|required)|reaction.*nonce/.test(text)) return 'That reaction changed. Choose a new reaction.';
+  if (/rejoin.*reaction|join.*before.*react/.test(text)) return 'Rejoin this room to use spectator reactions.';
+  if (/only.*spectat.*react|finish.*before.*react|reaction.*(?:only.*spectat|finish.*first)/.test(text)) return 'Finish or give up your puzzle before sending spectator reactions.';
+  if (/reaction.*(?:target|player.*solv)|choose.*player.*react|choose another player who is still solving/.test(text)) return 'Choose another player who is still solving this round.';
+  if (/reaction.*(?:kind|invalid|unsupported)|choose.*spectator reaction|choose one of .*reactions/.test(text)) return 'Choose one of the spectator reactions.';
+  if (/reactions? are paused/.test(text)) return 'Reactions resume when the race resumes.';
+  if (/reaction.*(?:race.*running|race.*started|race starts|during.*race|while.*racing)/.test(text)) return 'Reactions are available while the race is running.';
   if (/rejoin.*chat|join.*before.*(?:chat|messag)/.test(text)) return 'Rejoin this room to use its chat.';
   if (/(?:message|nonce).*(?:different|changed|already used|does not match the original)/.test(text)) return 'This message changed. Send it again as a new message.';
   if (/chat.*(?:body|text|character|empty|control)|message.*(?:character|empty|control)/.test(text)) return 'Write a message between 1 and 500 characters without control characters.';
@@ -175,6 +185,29 @@ export function createCompetitionApi(client: SupabaseClient | null) {
     return requestRpc('numora_send_room_message', { ...args, p_client_id: nonce, p_body: text }).then(({ data }) => parseRoomChat(data, args.p_room_id));
   };
 
+  function reactionArguments(code: string, roomId: string, roundId: string) {
+    const roomCode = normalizeRoomCode(code);
+    const room = typeof roomId === 'string' ? roomId.trim().toLowerCase() : '';
+    const round = typeof roundId === 'string' ? roundId.trim().toLowerCase() : '';
+    if (!isUuid(room) || !isUuid(round)) throw new CompetitionInputError('Reconnect to this room to use spectator reactions.');
+    return { p_code: roomCode, p_room_id: room, p_round_id: round };
+  }
+
+  const getRoomReactions = (code: string, roomId: string, roundId: string, signal?: AbortSignal): Promise<RoomReactionsState> => {
+    const args = reactionArguments(code, roomId, roundId);
+    return requestRpc('numora_get_room_reactions', args, signal).then(({ data }) => parseRoomReactions(data, args.p_room_id, args.p_round_id));
+  };
+
+  const sendRoomReaction = (code: string, roomId: string, roundId: string, clientId: string, targetId: string, kind: ReactionKind): Promise<RoomReactionsState> => {
+    const args = reactionArguments(code, roomId, roundId);
+    const nonce = typeof clientId === 'string' ? clientId.trim().toLowerCase() : '';
+    const target = typeof targetId === 'string' ? targetId.trim().toLowerCase() : '';
+    if (!isUuid(nonce)) throw new CompetitionInputError('Choose a new reaction and try sending it again.');
+    if (!isUuid(target)) throw new CompetitionInputError('Choose another player who is still solving this round.');
+    if (!isReactionKind(kind)) throw new CompetitionInputError('Choose one of the spectator reactions.');
+    return requestRpc('numora_send_room_reaction', { ...args, p_client_id: nonce, p_target_id: target, p_kind: kind }).then(({ data }) => parseRoomReactions(data, args.p_room_id, args.p_round_id));
+  };
+
   function roundArguments(roundId?: string): Record<string, string> {
     if (roundId === undefined) return {};
     if (!isUuid(roundId)) throw new CompetitionInputError('Reconnect to this room to load the current round.');
@@ -280,7 +313,7 @@ export function createCompetitionApi(client: SupabaseClient | null) {
     if (error) throw competitionError(error);
   }
 
-  function watchRoom(roomId: string, onChange: () => void, onPresence: (ids: string[]) => void, onChatChange?: () => void): () => void {
+  function watchRoom(roomId: string, onChange: () => void, onPresence: (ids: string[]) => void, onChatChange?: () => void, onReactionsChange?: () => void): () => void {
     const service = requireClient();
     if (!isUuid(roomId)) throw new CompetitionInputError('Reconnect to this room to restore live updates.');
     let disposed = false;
@@ -293,6 +326,7 @@ export function createCompetitionApi(client: SupabaseClient | null) {
         .on('postgres_changes', { event: '*', schema: 'public', table: 'numora_rooms', filter: `id=eq.${roomId}` }, () => { if (!disposed) onChange(); })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'numora_players', filter: `room_id=eq.${roomId}` }, () => { if (!disposed) onChange(); })
         .on('broadcast', { event: 'room-chat' }, () => { if (!disposed) onChatChange?.(); })
+        .on('broadcast', { event: 'room-reactions' }, () => { if (!disposed) onReactionsChange?.(); })
         .on('presence', { event: 'sync' }, () => {
           if (disposed) return;
           const users = Object.values(activeChannel.presenceState<{ user_id: string }>()).flatMap(entries => entries.map(entry => entry.user_id)).filter(isUuid);
@@ -314,8 +348,8 @@ export function createCompetitionApi(client: SupabaseClient | null) {
     };
   }
 
-  return { getUserId, createRoom, rematchRoom, voteRoomGrid, joinRoom, getRoom, getRoomChat, sendRoomMessage, giveUpRoom, kickRoomPlayer, setReady, startRoom, pauseRoom, setResumeReady, saveProgress, submitSolution, getSpectatorState, leaveRoom, watchRoom };
+  return { getUserId, createRoom, rematchRoom, voteRoomGrid, joinRoom, getRoom, getRoomChat, sendRoomMessage, getRoomReactions, sendRoomReaction, giveUpRoom, kickRoomPlayer, setReady, startRoom, pauseRoom, setResumeReady, saveProgress, submitSolution, getSpectatorState, leaveRoom, watchRoom };
 }
 
 const api = createCompetitionApi(supabase);
-export const { getUserId, createRoom, rematchRoom, voteRoomGrid, joinRoom, getRoom, getRoomChat, sendRoomMessage, giveUpRoom, kickRoomPlayer, setReady, startRoom, pauseRoom, setResumeReady, saveProgress, submitSolution, getSpectatorState, leaveRoom, watchRoom } = api;
+export const { getUserId, createRoom, rematchRoom, voteRoomGrid, joinRoom, getRoom, getRoomChat, sendRoomMessage, getRoomReactions, sendRoomReaction, giveUpRoom, kickRoomPlayer, setReady, startRoom, pauseRoom, setResumeReady, saveProgress, submitSolution, getSpectatorState, leaveRoom, watchRoom } = api;

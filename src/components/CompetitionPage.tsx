@@ -5,6 +5,7 @@ import BrandMark from './BrandMark';
 import AccountButton from './AccountButton';
 import GridChoicePanel from './GridChoicePanel';
 import RoomChat from './RoomChat';
+import RoomReactions from './RoomReactions';
 import PreviousRoundResults from './PreviousRoundResults';
 import type { Difficulty, Puzzle } from '../game/engine';
 import { getMistakes, getSegments, isSolved } from '../game/engine';
@@ -50,6 +51,7 @@ export default function CompetitionPage({ onSolo, onDaily, onLearn }: { onSolo: 
   const [syncRetrying, setSyncRetrying] = useState(false);
   const [presence, setPresence] = useState<string[] | null>(null);
   const [chatRevision, setChatRevision] = useState(0);
+  const [reactionsRevision, setReactionsRevision] = useState(0);
   const [clockOffset, setClockOffset] = useState(0);
   const [now, setNow] = useState(Date.now());
   const codeRef = useRef('');
@@ -74,6 +76,7 @@ export default function CompetitionPage({ onSolo, onDaily, onLearn }: { onSolo: 
     snapshotGate.current = createRoomSnapshotGate();
     setPresence(null);
     setChatRevision(0);
+    setReactionsRevision(0);
     setSyncRetrying(false);
     remember(ROOM_KEY, next.room.code);
     updateRoomUrl(next.room.code);
@@ -127,7 +130,7 @@ export default function CompetitionPage({ onSolo, onDaily, onLearn }: { onSolo: 
       finally { inFlight = false; }
     };
     let stopWatching = () => {};
-    try { stopWatching = watchRoom(roomId, () => { void refresh(); }, ids => { if (!stopped) setPresence(ids); }, () => { if (!stopped && codeRef.current === roomCode) setChatRevision(value => value + 1); }); }
+    try { stopWatching = watchRoom(roomId, () => { void refresh(); }, ids => { if (!stopped) setPresence(ids); }, () => { if (!stopped && codeRef.current === roomCode) setChatRevision(value => value + 1); }, () => { if (!stopped && codeRef.current === roomCode) setReactionsRevision(value => value + 1); }); }
     catch { setSyncWarning('Live updates are reconnecting. The room will keep checking for changes.'); }
     const interval = window.setInterval(() => {
       const current = latestSnapshot.current;
@@ -211,7 +214,7 @@ export default function CompetitionPage({ onSolo, onDaily, onLearn }: { onSolo: 
         </form>
         <p className="arena-entry-caption">Nicknames only. Notes and undo are welcome.<br />Rule conflicts are crossed automatically. Hints sit this one out. Anyone can pause the shared clock.</p>
       </section>
-    </main> : <RoomScreen key={`${snapshot.room.id}:${snapshot.room.round_id}`} snapshot={snapshot} userId={userId} serverNow={now + clockOffset} presence={presence} onSnapshot={accept} onRoomUnavailable={onRoomUnavailable} onLeave={() => { void exitRoom(); }} leaving={busy} />}
+    </main> : <RoomScreen key={`${snapshot.room.id}:${snapshot.room.round_id}`} snapshot={snapshot} userId={userId} serverNow={now + clockOffset} presence={presence} reactionsRevision={reactionsRevision} onSnapshot={accept} onRoomUnavailable={onRoomUnavailable} onLeave={() => { void exitRoom(); }} leaving={busy} />}
     {snapshot && (error || syncWarning) && <div className={`arena-room-message ${error ? 'arena-error' : 'arena-notice'}`} role={error ? 'alert' : 'status'}><span>{error || syncWarning}</span>{syncWarning && !error && <button className="secondary-button arena-sync-retry" disabled={syncRetrying} onClick={() => { void retryRoomSync(); }}>{syncRetrying ? <LoaderCircle className="spin" size={15} /> : <RotateCcw size={15} />}{syncRetrying ? 'Reconnecting…' : 'Retry room sync'}</button>}</div>}
     {snapshot && <RoomChat key={snapshot.room.id} roomId={snapshot.room.id} roomCode={snapshot.room.code} userId={userId} active={Boolean(snapshot.players.find(player => player.user_id === userId)?.active)} refreshKey={chatRevision} onRoomUnavailable={onRoomUnavailable} />}
     <footer className="site-footer arena-footer"><span>Small grids. Shared headspace.</span><span>Your official time excludes shared pauses.</span></footer>
@@ -223,13 +226,14 @@ interface RoomProps {
   userId: string;
   serverNow: number;
   presence: string[] | null;
+  reactionsRevision: number;
   onSnapshot: (state: RoomState) => void;
   onRoomUnavailable: (cause: unknown) => boolean;
   onLeave: () => void;
   leaving: boolean;
 }
 
-function RoomScreen({ snapshot, userId, serverNow, presence, onSnapshot, onRoomUnavailable, onLeave, leaving }: RoomProps) {
+function RoomScreen({ snapshot, userId, serverNow, presence, reactionsRevision, onSnapshot, onRoomUnavailable, onLeave, leaving }: RoomProps) {
   const { room, players } = snapshot;
   const own = players.find(player => player.user_id === userId);
   // Competitive clients receive no answer. These helpers only need rules and clues.
@@ -468,6 +472,7 @@ function RoomScreen({ snapshot, userId, serverNow, presence, onSnapshot, onRoomU
 
   return <main className="arena-room">
     <section className="arena-room-top"><div><div className="eyebrow">YOUR SHARED LITTLE CHALLENGE</div><h1>{setup ? previousRound ? 'Ready for another round.' : 'Room for some company.' : ownSpectator ? 'A front-row seat.' : own?.given_up_at ? 'Another round awaits.' : own?.finished_at ? 'A lovely finish.' : 'Find your moment.'}</h1><p>{room.size} × {room.size}<span className="text-dot">·</span>{room.difficulty}<span className="text-dot">·</span>{participants.length} {participants.length === 1 ? 'player' : 'players'}{players.length > participants.length && <><span className="text-dot">·</span>{players.length - participants.length} watching</>}</p></div><div className="arena-room-code"><span>ROOM CODE</span><div><strong>{room.code}</strong><button className="icon-button" aria-label="Copy room invitation" onClick={() => { void copyInvite(); }}><Copy size={18} /></button></div><small role="status">{copyMessage || 'Invite someone into the grid.'}</small></div></section>
+    <RoomReactions roomId={room.id} roomCode={room.code} roundId={room.round_id} userId={userId} active={Boolean(own?.active && room.status === 'racing' && !countdown && !roomTiming.paused && !leaving)} canReact={canSpectate} target={spectatingPlayer?.active && !isPlayerDone(spectatingPlayer) ? spectatingPlayer : null} refreshKey={reactionsRevision} onRoomUnavailable={onRoomUnavailable} />
     {own && !own.active && <div className="arena-notice arena-rejoin-grid"><span>Rejoin the room to continue.</span><button className="secondary-button" disabled={actionBusy || leaving} onClick={() => { void action(() => joinRoom(room.code, own.nickname)); }}><Users size={16} />Rejoin room</button></div>}
     {setup && previousRound && <PreviousRoundResults round={previousRound} userId={userId} />}
     {gridPhase && <>

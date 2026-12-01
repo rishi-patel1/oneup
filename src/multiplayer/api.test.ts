@@ -23,7 +23,7 @@ function mockClient() {
   const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
   const functionCalls: unknown[] = [];
   const signals: AbortSignal[] = [];
-  const handlers: { type: string; callback: () => void }[] = [];
+  const handlers: { type: string; filter: { event?: string }; callback: () => void }[] = [];
   const lobby = {
     room: { id: roomId, code: 'ABC123', host_id: userId, status: 'lobby', size: 5, difficulty: 'Easy', starts_at: null, created_at: now },
     players: [{ user_id: userId, nickname: 'Player', ready: false, progress_count: 0, finished_at: null, elapsed_ms: null, joined_at: now }],
@@ -32,7 +32,7 @@ function mockClient() {
   let rpcData: unknown = lobby;
   let rpcError: unknown = null;
   const channel = {
-    on(type: string, _filter: unknown, callback: () => void) { handlers.push({ type, callback }); return channel; },
+    on(type: string, filter: { event?: string }, callback: () => void) { handlers.push({ type, filter, callback }); return channel; },
     subscribe(callback: (status: string) => void) { callback('SUBSCRIBED'); return channel; },
     track: async () => 'ok',
     presenceState: () => ({ current: [{ user_id: userId }, { user_id: userId }] }),
@@ -485,8 +485,95 @@ test('chat broadcasts invalidate the chat cache without trusting or exposing a m
   let roomChanges = 0, chatChanges = 0;
   const stop = api.watchRoom(roomId, () => { roomChanges++; }, () => {}, () => { chatChanges++; });
   await api.getUserId(); await Promise.resolve();
-  const signals = mock.handlers.filter(item => item.type === 'broadcast');
+  const signals = mock.handlers.filter(item => item.type === 'broadcast' && item.filter.event === 'room-chat');
   assert.equal(signals.length, 1);
   signals[0].callback(); assert.equal(chatChanges, 1); assert.equal(roomChanges, 1);
   stop(); signals[0].callback(); assert.equal(chatChanges, 1);
+});
+
+function reactionResponse() {
+  return {
+    room_id: roomId, round_id: roomId, server_now: now, next_allowed_at: null,
+    reactions: [{
+      id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', client_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      user_id: userId, nickname: 'Curious Goose', target_id: targetId, target_nickname: 'Sleepy Otter', kind: 'tea',
+      created_at: now, expires_at: '2026-11-19T12:00:06.000Z',
+    }],
+  };
+}
+
+test('reaction reads bind room and round identity and forward abort without trusting broadcast contents', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service), controller = new AbortController();
+  mock.respondWith(reactionResponse());
+  const result = await api.getRoomReactions(' abc123 ', roomId, roomId, controller.signal);
+  assert.equal(result.reactions[0].kind, 'tea');
+  assert.deepEqual(mock.rpcCalls[0], { name: 'numora_get_room_reactions', args: { p_code: 'ABC123', p_room_id: roomId, p_round_id: roomId } });
+  assert.deepEqual(mock.signals, [controller.signal]);
+  for (const patch of [{ room_id: targetId }, { round_id: targetId }, { solution: [1] }]) {
+    mock.respondWith({ ...reactionResponse(), ...patch });
+    await assert.rejects(api.getRoomReactions('ABC123', roomId, roomId), /unexpected data/);
+  }
+});
+
+test('reaction sends carry only a nonce, room/round identity, target and catalog kind', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service), nonce = reactionResponse().reactions[0].client_id;
+  mock.respondWith(reactionResponse());
+  await api.sendRoomReaction(' abc123 ', roomId, roomId, nonce.toUpperCase(), targetId.toUpperCase(), 'tea');
+  await api.sendRoomReaction('ABC123', roomId, roomId, nonce, targetId, 'tea');
+  assert.deepEqual(mock.rpcCalls[0], { name: 'numora_send_room_reaction', args: {
+    p_code: 'ABC123', p_room_id: roomId, p_round_id: roomId, p_client_id: nonce, p_target_id: targetId, p_kind: 'tea',
+  } });
+  assert.deepEqual(mock.rpcCalls[0], mock.rpcCalls[1]); assert.equal(mock.counts().signups, 1);
+});
+
+test('malformed reaction identities and non-catalog kinds fail before authentication or network I/O', () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service), nonce = reactionResponse().reactions[0].client_id;
+  for (const [code, room, round] of [['ABC', roomId, roomId], ['ABC123', 'bad-room', roomId], ['ABC123', roomId, 'bad-round']]) {
+    assert.throws(() => api.getRoomReactions(code, room, round));
+    assert.throws(() => api.sendRoomReaction(code, room, round, nonce, targetId, 'tea'));
+  }
+  assert.throws(() => api.sendRoomReaction('ABC123', roomId, roomId, 'bad-client', targetId, 'tea'));
+  assert.throws(() => api.sendRoomReaction('ABC123', roomId, roomId, nonce, 'bad-target', 'tea'));
+  for (const kind of ['', 'custom label', '__proto__', undefined]) assert.throws(() => api.sendRoomReaction('ABC123', roomId, roomId, nonce, targetId, kind as never));
+  assert.equal(mock.counts().sessionReads, 0); assert.equal(mock.rpcCalls.length, 0);
+});
+
+test('reaction permission and lifecycle failures stay specific without exposing database details', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service);
+  mock.failWith({ code: '42501', message: 'Only spectators can send reactions. Finish your puzzle first.' });
+  await assert.rejects(api.sendRoomReaction('ABC123', roomId, roomId, reactionResponse().reactions[0].client_id, targetId, 'tea'), /Finish or give up/);
+  for (const [message, expected] of [
+    ['Reaction cooldown. Wait 4 seconds before sending another reaction.', /every 4 seconds/],
+    ['Wait four seconds between reactions.', /every 4 seconds/],
+    ['This reaction retry does not match the original target.', /reaction changed/],
+    ['Choose an available reaction target player.', /another player who is still solving/],
+    ['Choose another player who is still solving this round.', /another player who is still solving/],
+    ['Rejoin this room to send reactions.', /Rejoin this room/],
+    ['Invalid reaction kind.', /Choose one of/],
+    ['Choose one of the available reactions.', /Choose one of/],
+    ['Reactions are available after this race starts.', /race is running/],
+    ['Reactions are paused until everyone resumes.', /Reactions resume/],
+  ] as const) assert.match(explainError({ code: '22023', message }), expected);
+  for (const operation of [
+    () => api.getRoomReactions('ABC123', roomId, roomId),
+    () => api.sendRoomReaction('ABC123', roomId, roomId, reactionResponse().reactions[0].client_id, targetId, 'tea'),
+  ]) {
+    mock.failWith({ code: 'P0002', message: 'This room has expired. Create or join another room.' });
+    await assert.rejects(operation(), isRoomExpiredError);
+    mock.failWith({ code: '42501', message: 'You were removed from this room by the host.' });
+    await assert.rejects(operation(), isRoomRemovedError);
+    mock.failWith({ code: 'XX000', message: 'private_table_name server stack here' });
+    await assert.rejects(operation(), /Something went wrong with this room/);
+  }
+});
+
+test('reaction notifications are independent refresh signals and stop with the room watcher', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service);
+  let roomChanges = 0, chatChanges = 0, reactionChanges = 0;
+  const stop = api.watchRoom(roomId, () => { roomChanges++; }, () => {}, () => { chatChanges++; }, () => { reactionChanges++; });
+  await api.getUserId(); await Promise.resolve();
+  const reactionSignal = mock.handlers.find(item => item.type === 'broadcast' && item.filter.event === 'room-reactions')!;
+  assert.ok(reactionSignal); reactionSignal.callback();
+  assert.equal(reactionChanges, 1); assert.equal(chatChanges, 0); assert.equal(roomChanges, 1);
+  stop(); reactionSignal.callback(); assert.equal(reactionChanges, 1);
 });
