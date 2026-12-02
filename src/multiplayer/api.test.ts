@@ -577,3 +577,43 @@ test('reaction notifications are independent refresh signals and stop with the r
   assert.equal(reactionChanges, 1); assert.equal(chatChanges, 0); assert.equal(roomChanges, 1);
   stop(); reactionSignal.callback(); assert.equal(reactionChanges, 1);
 });
+
+test('match creation and rematch settings stay server-authoritative and preserve current round tokens', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service);
+  await api.createRoom({ nickname: 'Party Goose', size: 9, difficulty: 'Medium', mode: 'party', rounds: 5, double_finale: true });
+  assert.deepEqual(mock.functionCalls[0], ['numora-create-room', { body: { nickname: 'Party Goose', size: 9, difficulty: 'Medium', mode: 'party', rounds: 5, double_finale: true } }]);
+  await api.rematchRoom(' abc123 ', roomId, { size: 10, difficulty: 'Hard', phase: 'lobby', party_version: 7 });
+  assert.deepEqual(mock.functionCalls[1], ['numora-rematch-room', { body: { code: 'ABC123', round_id: roomId, size: 10, difficulty: 'Hard', phase: 'lobby', party_version: 7 } }]);
+  await api.rematchRoom('ABC123', roomId, { size: 5, difficulty: 'Easy', phase: 'finished', new_match: true });
+  assert.deepEqual(mock.functionCalls[2], ['numora-rematch-room', { body: { code: 'ABC123', round_id: roomId, size: 5, difficulty: 'Easy', phase: 'finished', new_match: true } }]);
+});
+
+test('Party ballots use only validated choices and the currently viewed round', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service);
+  await api.voteParty(' abc123 ', roomId.toUpperCase(), { selection: 'mystery', modifier: 'blackout', notes_rule: 'single' });
+  assert.deepEqual(mock.rpcCalls[0], { name: 'numora_vote_party', args: { p_code: 'ABC123', p_round_id: roomId, p_selection: 'mystery', p_modifier: 'blackout', p_notes_rule: 'single' } });
+  assert.equal(explainError({ code: '22023', message: 'The Party votes have changed. Prepare the challenge again.' }), 'The Party choices changed. Have the host apply the round choices before getting ready.');
+});
+
+test('invalid match formats, ballots and Party versions fail before network access', async () => {
+  const mock = mockClient(), api = createCompetitionApi(mock.service);
+  for (const patch of [{ mode: 'ranked' }, { rounds: 4 }, { mode: 'classic', double_finale: true }, { mode: 'party', double_finale: 1 }]) {
+    await assert.rejects(api.createRoom({ nickname: 'Party Goose', size: 5, difficulty: 'Easy', ...patch } as never));
+  }
+  for (const patch of [{ selection: 'random' }, { modifier: 'fog' }, { notes_rule: 'all' }]) {
+    assert.throws(() => api.voteParty('ABC123', roomId, { selection: 'choose', modifier: 'blackout', notes_rule: 'normal', ...patch } as never));
+  }
+  for (const patch of [{ party_version: -1 }, { party_version: 1.5 }, { new_match: 'yes' }]) {
+    await assert.rejects(api.rematchRoom('ABC123', roomId, { size: 5, difficulty: 'Easy', phase: 'lobby', ...patch } as never));
+  }
+  assert.equal(mock.counts().sessionReads, 0); assert.equal(mock.functionCalls.length, 0); assert.equal(mock.rpcCalls.length, 0);
+});
+
+test('stale Party Edge and SQL preparation errors explain how to refresh and ready up', () => {
+  for (const message of [
+    'The Party choices changed. Refresh before applying this round.',
+    'The Party vote has changed. Apply the latest choice.',
+    'Apply the current Party vote before getting ready.',
+    'Apply the current Party vote before starting.',
+  ]) assert.equal(explainError({ code: '22023', message }), 'The Party choices changed. Have the host apply the round choices before getting ready.');
+});

@@ -535,3 +535,85 @@ test('chat order and time bounds preserve Postgres microseconds instead of sorti
   raw.messages[1].created_at = raw.messages[0].created_at;
   assert.throws(() => parseRoomChat(raw, roomId), RoomDataError);
 });
+
+function matchState(mode: 'classic' | 'party' = 'party') {
+  return { id: '99999999-9999-4999-8999-999999999999', mode, total_rounds: 3, round_number: 1,
+    status: 'running', double_finale: mode === 'party', completed_rounds: 0,
+    standings: [{ user_id: host, nickname: 'Host', points: 0, wins: 0, rank: 1 }, { user_id: guest, nickname: 'Guest', points: 0, wins: 0, rank: 1 }] };
+}
+function partyState() {
+  return { version: 2, prepared: true, selection: 'choose', modifier: 'blackout', notes_rule: 'single',
+    votes: [{ user_id: host, selection: 'choose', modifier: 'blackout', notes_rule: 'single' }] };
+}
+
+test('match and Party metadata are bounded public state with shared ranks and no hidden data', () => {
+  assert.equal(parseRoomState(state()).match, null);
+  assert.equal(parseRoomState(state()).party, null);
+  const raw = { ...state(), puzzle: { ...state().puzzle, partyModifier: 'blackout', notesRule: 'single' }, match: matchState(), party: partyState() };
+  const parsed = parseRoomState(raw);
+  assert.equal(parsed.match!.mode, 'party');
+  assert.deepEqual(parsed.match!.standings.map(player => player.rank), [1, 1]);
+  assert.equal(parsed.party!.votes[0].modifier, 'blackout');
+  for (const patch of [{ total_rounds: 4 }, { round_number: 0 }, { completed_rounds: 4 }, { double_finale: 'yes' }, { seed: 'secret' }, { standings: [{ ...raw.match.standings[0], points: 51 }] }, { standings: [{ ...raw.match.standings[0], rank: 2 }] }]) {
+    assert.throws(() => parseRoomState({ ...raw, match: { ...raw.match, ...patch } }), RoomDataError);
+  }
+  for (const patch of [{ version: -1 }, { prepared: 1 }, { modifier: 'fog' }, { notes_rule: 'unlimited' }, { solution: [1] }, { votes: [raw.party.votes[0], raw.party.votes[0]] }]) {
+    assert.throws(() => parseRoomState({ ...raw, party: { ...raw.party, ...patch } }), RoomDataError);
+  }
+  assert.throws(() => parseRoomState({ ...raw, match: null }), RoomDataError);
+  assert.throws(() => parseRoomState({ ...raw, party: null }), RoomDataError);
+});
+
+test('Mystery choices stay undisclosed in the lobby while Classic late arrivals can keep spectating', () => {
+  const lobby = { ...state(), room: { ...state().room, status: 'lobby', starts_at: null }, self: null, puzzle: null,
+    match: matchState(), party: { ...partyState(), selection: 'mystery', modifier: null, notes_rule: null } };
+  assert.equal(parseRoomState(lobby).party!.modifier, null);
+  assert.throws(() => parseRoomState({ ...lobby, party: { ...lobby.party, modifier: 'blackout', notes_rule: 'normal' } }), RoomDataError);
+  assert.throws(() => parseRoomState({ ...lobby, room: state().room, self: state().self, puzzle: state().puzzle }), RoomDataError);
+  const classic = { ...lobby, match: matchState('classic'), party: null, players: lobby.players.map((player, index) => ({ ...player, ready: false, is_spectator: index === 1 })) };
+  assert.equal(parseRoomState(classic, guest).players[1].is_spectator, true);
+  assert.throws(() => parseRoomState({ ...classic, match: null }), RoomDataError);
+});
+
+test('public Party rules survive polling and spectating while blocked entries and disallowed notes fail closed', () => {
+  const original = state();
+  const blocked = Array<boolean>(25).fill(false); blocked[12] = true;
+  const rules = { blocked, notesRule: 'single', partyModifier: 'blackout', constraints: {
+    parity: [{ cell: 1, parity: 'odd' }], links: [{ kind: 'equal', cells: [2, 3] }, { kind: 'sum', cells: [4, 5], total: 3 }, { kind: 'consecutive', cells: [6, 7] }],
+    forbidden: [{ cell: 8, value: 3 }], paths: [[20, 21]],
+  } };
+  const raw = { ...original, puzzle: { ...original.puzzle, ...rules }, match: matchState(), party: partyState() };
+  const parsed = parseRoomState(raw);
+  assert.equal(parsed.puzzle!.blocked![12], true);
+  assert.deepEqual(parsed.puzzle!.constraints, rules.constraints);
+  assert.notEqual(parsed.puzzle!.blocked, blocked);
+  const bad = structuredClone(raw); bad.self.values[12] = 1;
+  assert.throws(() => parseRoomState(bad), RoomDataError);
+  bad.self.values[12] = 0; bad.self.notes[12] = [1];
+  assert.throws(() => parseRoomState(bad), RoomDataError);
+  bad.self.notes[12] = []; bad.self.notes[1] = [1, 2];
+  assert.throws(() => parseRoomState(bad), RoomDataError);
+  bad.self.notes[1] = [1];
+  assert.equal(parseRoomState(bad).self!.notes[1][0], 1);
+  const none = { ...raw, puzzle: { ...raw.puzzle, notesRule: 'none' }, self: { ...raw.self, notes: bad.self.notes } };
+  assert.throws(() => parseRoomState(none), RoomDataError);
+  const spectator = { room_id: roomId, player_id: guest, values: [...raw.self.values], notes: raw.self.notes.map(notes => [...notes]), updated_at: now, server_now: original.server_now };
+  assert.equal(parseSpectatorState(spectator, guest, parsed.puzzle!).values[12], 0);
+  spectator.notes[12] = [1];
+  assert.throws(() => parseSpectatorState(spectator, guest, parsed.puzzle!), RoomDataError);
+});
+
+test('Party snapshot ordering preserves sub-millisecond database time and monotonic ballot versions', () => {
+  const raw = { ...state(), puzzle: { ...state().puzzle, partyModifier: 'blackout', notesRule: 'single' }, match: matchState(), party: partyState() };
+  const newer = parseRoomState({ ...raw, server_now: '2026-11-19T12:00:01.000200Z' });
+  const earlier = parseRoomState({ ...raw, server_now: '2026-11-19T12:00:01.000100Z' });
+  assert.equal(Date.parse(newer.server_now), Date.parse(earlier.server_now));
+  const accept = createRoomSnapshotGate();
+  assert.equal(accept(newer), true);
+  assert.equal(accept(earlier), false);
+  assert.equal(accept({ ...newer, party: { ...newer.party!, version: 1 }, server_now: '2026-11-19T12:00:02Z' }), false);
+  assert.equal(accept({ ...newer, party: { ...newer.party!, version: 3 }, server_now: '2026-11-19T12:00:02Z' }), true);
+  const nextRound = { ...newer, room: { ...newer.room, round_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, party: { ...newer.party!, version: 0 }, server_now: '2026-11-19T12:00:03Z' };
+  assert.equal(accept(nextRound), true);
+  assert.equal(accept({ ...newer, server_now: '2026-11-19T12:00:04Z' }), false);
+});

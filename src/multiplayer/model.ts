@@ -1,9 +1,33 @@
-import { getConflicts, type Difficulty, type Puzzle } from '../game/engine';
+import { getConflicts, isBlocked, readPuzzleRules, type Difficulty, type NoteRule, type Puzzle, type StructuralModifier } from '../game/engine';
 
 export type PublicPuzzle = Omit<Puzzle, 'solution'>;
 export type RoomStatus = 'lobby' | 'racing' | 'finished';
 export type GridVotePhase = 'lobby' | 'finished';
 export interface GridChoice { size: 5 | 6 | 7 | 8 | 9 | 10; difficulty: Difficulty }
+export type MatchMode = 'quick' | 'classic' | 'party';
+export interface MatchStanding { user_id: string; nickname: string; points: number; wins: number; rank: number }
+export interface MatchState {
+  id: string;
+  mode: 'classic' | 'party';
+  total_rounds: 3 | 5;
+  round_number: number;
+  status: 'setup' | 'running' | 'finished';
+  double_finale: boolean;
+  completed_rounds: number;
+  standings: MatchStanding[];
+}
+export interface PartyChoice { selection: 'mystery' | 'choose'; modifier: StructuralModifier; notes_rule: NoteRule }
+export interface PartyVote extends PartyChoice { user_id: string }
+export interface PartyState {
+  version: number;
+  prepared: boolean;
+  selection: PartyChoice['selection'];
+  modifier: StructuralModifier | null;
+  notes_rule: NoteRule | null;
+  votes: PartyVote[];
+}
+export const PARTY_MODIFIERS: readonly StructuralModifier[] = ['standard', 'blackout', 'parity', 'twins', 'consecutive', 'forbidden', 'rising', 'sums'];
+export const NOTE_RULES: readonly NoteRule[] = ['normal', 'none', 'single'];
 
 export interface RoomPlayer {
   user_id: string;
@@ -74,6 +98,8 @@ export interface RoomState {
   players: RoomPlayer[];
   removed_results: RoomResult[];
   previous_round: PreviousRound | null;
+  match?: MatchState | null;
+  party?: PartyState | null;
   self: { values: number[]; notes: number[][] } | null;
   puzzle: PublicPuzzle | null;
   server_now: string;
@@ -81,17 +107,20 @@ export interface RoomState {
 
 /** Once a new round is accepted, delayed responses can never reopen its predecessor. */
 export function createRoomSnapshotGate() {
-  let lastTime = -Infinity;
+  let lastTime: string | null = null;
   let round = '';
   let pauseVersion = 0;
+  let partyVersion = 0;
   const retired = new Set<string>();
   return (next: RoomState): boolean => {
-    const timestamp = Date.parse(next.server_now);
-    if (!Number.isFinite(timestamp) || timestamp < lastTime || retired.has(next.room.round_id) ||
-      (round === next.room.round_id && next.room.pause_version < pauseVersion)) return false;
+    const timestamp = next.server_now;
+    const nextPartyVersion = next.party?.version ?? 0;
+    if (!Number.isFinite(Date.parse(timestamp)) || (lastTime !== null && compareDates(timestamp, lastTime) < 0) || retired.has(next.room.round_id) ||
+      (round === next.room.round_id && (next.room.pause_version < pauseVersion || nextPartyVersion < partyVersion))) return false;
     if (round && round !== next.room.round_id) retired.add(round);
     round = next.room.round_id;
     pauseVersion = next.room.pause_version;
+    partyVersion = nextPartyVersion;
     lastTime = timestamp;
     return true;
   };
@@ -193,6 +222,63 @@ function whole(value: unknown, minimum: number, maximum: number): value is numbe
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 }
 
+function parseMatch(raw: unknown): MatchState | null {
+  if (raw === undefined || raw === null) return null;
+  ensure(record(raw) && Object.keys(raw).every(key => ['id', 'mode', 'total_rounds', 'round_number', 'status', 'double_finale', 'completed_rounds', 'standings'].includes(key)));
+  ensure(isUuid(raw.id) && (raw.mode === 'classic' || raw.mode === 'party') && (raw.total_rounds === 3 || raw.total_rounds === 5));
+  ensure(whole(raw.round_number, 1, raw.total_rounds) && whole(raw.completed_rounds, 0, raw.round_number));
+  ensure(['setup', 'running', 'finished'].includes(raw.status as string) && typeof raw.double_finale === 'boolean');
+  ensure(raw.mode === 'party' || raw.double_finale === false);
+  if (raw.status === 'setup') ensure(raw.completed_rounds === 0 && raw.round_number === 1);
+  if (raw.status === 'finished') ensure(raw.completed_rounds === raw.total_rounds && raw.round_number === raw.total_rounds);
+  ensure(Array.isArray(raw.standings) && raw.standings.length <= 40);
+  const ids = new Set<string>();
+  const standings = raw.standings.map(candidate => {
+    ensure(record(candidate) && Object.keys(candidate).every(key => ['user_id', 'nickname', 'points', 'wins', 'rank'].includes(key)));
+    ensure(isUuid(candidate.user_id) && typeof candidate.nickname === 'string');
+    let nickname: string;
+    try { nickname = normalizeNickname(candidate.nickname); } catch { throw new RoomDataError(); }
+    const userId = candidate.user_id.toLowerCase();
+    ensure(nickname === candidate.nickname && !ids.has(userId));
+    ensure(whole(candidate.points, 0, 50) && whole(candidate.wins, 0, raw.total_rounds as number) && whole(candidate.rank, 1, 40));
+    ids.add(userId);
+    return { user_id: userId, nickname, points: candidate.points, wins: candidate.wins, rank: candidate.rank };
+  });
+  for (const standing of standings) ensure(standing.rank === 1 + standings.filter(other => other.points > standing.points).length);
+  return { id: raw.id.toLowerCase(), mode: raw.mode, total_rounds: raw.total_rounds, round_number: raw.round_number,
+    status: raw.status as MatchState['status'], double_finale: raw.double_finale, completed_rounds: raw.completed_rounds, standings };
+}
+
+function parseParty(raw: unknown, match: MatchState | null, players: RoomPlayer[], status: RoomStatus): PartyState | null {
+  if (raw === undefined || raw === null) { ensure(match?.mode !== 'party'); return null; }
+  ensure(match?.mode === 'party' && record(raw));
+  ensure(Object.keys(raw).every(key => ['version', 'prepared', 'selection', 'modifier', 'notes_rule', 'votes'].includes(key)));
+  ensure(whole(raw.version, 0, Number.MAX_SAFE_INTEGER) && typeof raw.prepared === 'boolean' && (raw.selection === 'mystery' || raw.selection === 'choose'));
+  ensure(raw.modifier === null || PARTY_MODIFIERS.includes(raw.modifier as StructuralModifier));
+  ensure(raw.notes_rule === null || NOTE_RULES.includes(raw.notes_rule as NoteRule));
+  if (raw.selection === 'mystery' && status === 'lobby') ensure(raw.modifier === null && raw.notes_rule === null);
+  else ensure(raw.modifier !== null && raw.notes_rule !== null);
+  ensure(Array.isArray(raw.votes) && raw.votes.length <= 8);
+  const ids = new Set<string>();
+  const votes = raw.votes.map(candidate => {
+    ensure(record(candidate) && Object.keys(candidate).every(key => ['user_id', 'selection', 'modifier', 'notes_rule'].includes(key)));
+    ensure(isUuid(candidate.user_id) && !ids.has(candidate.user_id.toLowerCase()));
+    const userId = candidate.user_id.toLowerCase();
+    ensure(players.some(player => player.user_id.toLowerCase() === userId && player.active));
+    ensure((candidate.selection === 'mystery' || candidate.selection === 'choose') && PARTY_MODIFIERS.includes(candidate.modifier as StructuralModifier) && NOTE_RULES.includes(candidate.notes_rule as NoteRule));
+    ids.add(userId);
+    return { user_id: userId, selection: candidate.selection, modifier: candidate.modifier, notes_rule: candidate.notes_rule } as PartyVote;
+  });
+  return { version: raw.version, prepared: raw.prepared, selection: raw.selection, modifier: raw.modifier as StructuralModifier | null,
+    notes_rule: raw.notes_rule as NoteRule | null, votes };
+}
+
+function ensureProgressRules(puzzle: PublicPuzzle, progress: { values: number[]; notes: number[][] }) {
+  ensure(progress.values.every((value, index) => !isBlocked(puzzle, index) || (value === 0 && progress.notes[index].length === 0)));
+  ensure(puzzle.notesRule !== 'none' || progress.notes.every(notes => notes.length === 0));
+  ensure(puzzle.notesRule !== 'single' || progress.notes.every(notes => notes.length <= 1));
+}
+
 /** Preserve Postgres sub-millisecond ordering instead of collapsing it into a UUID tie. */
 function compareDates(left: string, right: string): number {
   const milliseconds = Date.parse(left) - Date.parse(right);
@@ -282,12 +368,14 @@ export function parseSpectatorState(raw: unknown, playerId: string, puzzle: Publ
   ensure(isUuid(raw.room_id) && isUuid(raw.player_id) && raw.player_id.toLowerCase() === playerId.toLowerCase());
   ensure(date(raw.updated_at) && date(raw.server_now) && Date.parse(raw.updated_at) <= Date.parse(raw.server_now));
   ensure(record(puzzle) && !secretKeys.some(key => key in puzzle) && sizes.includes(puzzle.size));
+  ensure(readPuzzleRules(puzzle, puzzle.size));
   const count = puzzle.size * puzzle.size;
   ensure(Array.isArray(puzzle.givens) && puzzle.givens.length === count && Array.from(puzzle.givens).every(value => whole(value, 0, puzzle.size)));
   ensure(Array.isArray(raw.values) && Array.isArray(raw.notes));
   let progress: ReturnType<typeof normalizeProgress>;
   try { progress = normalizeProgress(raw.values, raw.notes); } catch { throw new RoomDataError(); }
   ensure(progress.values.length === count && puzzle.givens.every((given, index) => given === 0 || progress.values[index] === given));
+  ensureProgressRules(puzzle, progress);
   return {
     room_id: raw.room_id.toLowerCase(), player_id: raw.player_id.toLowerCase(),
     ...progress, updated_at: raw.updated_at, server_now: raw.server_now,
@@ -298,6 +386,7 @@ export function parseSpectatorState(raw: unknown, playerId: string, puzzle: Publ
 export function parseRoomState(raw: unknown, viewerId?: string): RoomState {
   ensure(record(raw) && record(raw.room) && Array.isArray(raw.players) && date(raw.server_now));
   const source = raw.room;
+  const match = parseMatch(raw.match);
   ensure(isUuid(source.id) && isUuid(source.host_id) && typeof source.code === 'string');
   ensure(source.round_id === undefined || isUuid(source.round_id));
   let code: string;
@@ -338,7 +427,7 @@ export function parseRoomState(raw: unknown, viewerId?: string): RoomState {
     ensure(givenUpAt === null || (date(givenUpAt) && candidate.finished_at === null && candidate.elapsed_ms === null));
     const isSpectator = candidate.is_spectator ?? false;
     if (isSpectator) {
-      ensure(source.status !== 'lobby' && candidate.ready === false && (candidate.resume_ready ?? false) === false);
+      ensure((source.status !== 'lobby' || (match?.mode === 'classic' && match.status === 'running')) && candidate.ready === false && (candidate.resume_ready ?? false) === false);
       ensure(candidate.progress_count === 0 && candidate.finished_at === null && givenUpAt === null && candidate.elapsed_ms === null);
     }
     const vote = candidate.grid_vote ?? null;
@@ -394,17 +483,20 @@ export function parseRoomState(raw: unknown, viewerId?: string): RoomState {
   if (raw.puzzle !== null) {
     const board = raw.puzzle;
     ensure(record(board) && !secretKeys.some(key => key in board));
-    ensure(typeof board.id === 'string' && board.id.length > 0 && board.id.length <= 256 && !board.id.startsWith('generated-v'));
+    ensure(typeof board.id === 'string' && board.id.length > 0 && board.id.length <= 256 && !board.id.startsWith('generated-v') && !board.id.startsWith('party-v'));
     ensure(typeof board.title === 'string' && board.title.length > 0 && board.title.length <= 80);
     ensure(typeof board.description === 'string' && board.description.length <= 300);
     ensure(board.size === size && board.difficulty === source.difficulty);
     ensure(Array.isArray(board.givens) && board.givens.length === count && Array.from(board.givens).every(value => whole(value, 0, size)));
     ensure(Array.isArray(board.rightWalls) && board.rightWalls.length === count && Array.from(board.rightWalls).every(value => typeof value === 'boolean'));
     ensure(Array.isArray(board.bottomWalls) && board.bottomWalls.length === count && Array.from(board.bottomWalls).every(value => typeof value === 'boolean'));
+    const rules = readPuzzleRules(board, size);
+    ensure(rules);
     puzzle = {
       id: board.id, title: board.title, description: board.description, size,
       difficulty: source.difficulty as Difficulty, givens: [...board.givens] as number[],
       rightWalls: [...board.rightWalls] as boolean[], bottomWalls: [...board.bottomWalls] as boolean[],
+      ...rules,
     };
     ensure(getConflicts({ ...puzzle, solution: [] }, puzzle.givens).size === 0);
   }
@@ -414,8 +506,14 @@ export function parseRoomState(raw: unknown, viewerId?: string): RoomState {
     ensure(puzzle && record(raw.self) && Array.isArray(raw.self.values) && Array.isArray(raw.self.notes));
     try { self = normalizeProgress(raw.self.values, raw.self.notes); } catch { throw new RoomDataError(); }
     ensure(self.values.length === count && puzzle.givens.every((value, index) => value === 0 || self!.values[index] === value));
+    ensureProgressRules(puzzle, self);
   }
   const previousRound = parsePreviousRound(raw.previous_round, (source.round_id ?? source.id) as string, raw.server_now);
+  const party = parseParty(raw.party, match, players, source.status);
+  if (party && puzzle) {
+    ensure(party.prepared && puzzle.partyModifier === party.modifier && (puzzle.notesRule ?? 'normal') === party.notes_rule);
+  }
+  if (match?.status === 'finished') ensure(source.status === 'finished');
   return {
     room: {
       id: source.id, round_id: (source.round_id ?? source.id) as string, code, host_id: source.host_id, status: source.status, size,
@@ -423,6 +521,6 @@ export function parseRoomState(raw: unknown, viewerId?: string): RoomState {
       paused_at: pausedAt, resumes_at: resumesAt, paused_ms: pausedMs, pause_id: pauseId, pause_version: pauseVersion,
       created_at: source.created_at,
     },
-    players, removed_results: removedResults, previous_round: previousRound, puzzle, self, server_now: raw.server_now,
+    players, removed_results: removedResults, previous_round: previousRound, match, party, puzzle, self, server_now: raw.server_now,
   };
 }

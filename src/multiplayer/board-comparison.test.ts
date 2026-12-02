@@ -103,3 +103,18 @@ test('an answer-key property is never consulted to compare the already completed
   assert.equal(result.differing.size, 0);
   assert.equal(result.remaining, puzzle.givens.filter(value => value === 0).length);
 });
+
+test('blocked cells are excluded from comparison and Party constraints remain part of the verified reference', () => {
+  const size = 5, blocked = Array<boolean>(25).fill(false); blocked[12] = true;
+  const puzzle = { id: 'party-compare', title: 'Party', description: '', size, difficulty: 'Easy' as const,
+    givens: Array<number>(25).fill(0), rightWalls: Array<boolean>(25).fill(true), bottomWalls: Array<boolean>(25).fill(true), blocked,
+    constraints: { parity: [{ cell: 0, parity: 'odd' as const }] } };
+  const completed = Array<number>(25).fill(1); completed[12] = 0;
+  const live = Array<number>(25).fill(0); live[0] = 1;
+  const compared = compareBoards(puzzle, completed, live)!;
+  assert.equal(compared.remaining, 23);
+  assert.deepEqual([...compared.matching], [0]);
+  const forged = [...completed]; forged[12] = 1;
+  assert.equal(compareBoards(puzzle, forged, live), null);
+  assert.equal(compareBoards({ ...puzzle, constraints: { parity: [{ cell: 0, parity: 'even' }] } }, completed, live), null);
+});

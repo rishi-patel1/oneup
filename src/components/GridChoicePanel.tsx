@@ -15,6 +15,7 @@ interface GridChoicePanelProps {
   busy: boolean;
   onVote: (choice: GridChoice | null) => void;
   onApply: (choice: GridChoice) => void;
+  forceApply?: boolean;
 }
 
 const SIZES = [5, 6, 7, 8, 9, 10] as const;
@@ -33,7 +34,7 @@ function choiceName(choice: GridChoice) {
 }
 
 /** Key by round and phase in the parent so room polls keep unsent choices intact. */
-export default function GridChoicePanel({ snapshot, userId, busy, onVote, onApply }: GridChoicePanelProps) {
+export default function GridChoicePanel({ snapshot, userId, busy, onVote, onApply, forceApply = false }: GridChoicePanelProps) {
   const { room, players } = snapshot;
   const own = players.find(player => player.user_id === userId);
   const submitted = playerVote(own);
@@ -42,13 +43,13 @@ export default function GridChoicePanel({ snapshot, userId, busy, onVote, onAppl
   const [hostChoice, setHostChoice] = useState<GridChoice>(current);
   const id = useId();
   const isHost = room.host_id === userId;
-  const canVote = Boolean(own?.active);
+  const canVote = Boolean(own?.active && !own.is_spectator);
   const host = players.find(player => player.user_id === room.host_id);
-  const active = players.filter(player => player.active);
+  const active = players.filter(player => player.active && !player.is_spectator);
   const tallies = useMemo(() => {
     const choices = new Map<string, { choice: GridChoice; names: string[] }>();
     for (const player of players) {
-      const choice = player.active ? playerVote(player) : null;
+      const choice = player.active && !player.is_spectator ? playerVote(player) : null;
       if (!choice) continue;
       const key = `${choice.size}:${choice.difficulty}`;
       const tally = choices.get(key);
@@ -60,7 +61,7 @@ export default function GridChoicePanel({ snapshot, userId, busy, onVote, onAppl
   const voteCount = tallies.reduce((count, tally) => count + tally.names.length, 0);
   const leadingCount = tallies[0]?.names.length ?? 0;
   const tied = leadingCount > 0 && tallies.filter(tally => tally.names.length === leadingCount).length > 1;
-  const unchanged = sameChoice(hostChoice, current);
+  const unchanged = sameChoice(hostChoice, current) && !forceApply;
 
   if (room.status !== 'lobby') return null;
 
@@ -76,7 +77,7 @@ export default function GridChoicePanel({ snapshot, userId, busy, onVote, onAppl
         <fieldset disabled={busy || !canVote}><legend>Your preferred board size</legend><div className="grid-choice-sizes">{SIZES.map(size => <label className="grid-choice-option" key={size}><input type="radio" name={`${id}-vote-size`} value={size} checked={draft.size === size} onChange={() => setDraft(choice => ({ ...choice, size }))} /><span>{size} × {size}</span></label>)}</div></fieldset>
         <fieldset disabled={busy || !canVote}><legend>Your preferred difficulty</legend><div className="grid-choice-levels">{LEVELS.map(difficulty => <label className="grid-choice-option" key={difficulty}><input type="radio" name={`${id}-vote-level`} value={difficulty} checked={draft.difficulty === difficulty} onChange={() => setDraft(choice => ({ ...choice, difficulty }))} /><span>{difficulty}</span></label>)}</div></fieldset>
         <div className="grid-choice-vote-actions"><button className="secondary-button" type="submit" disabled={busy || !canVote || sameChoice(draft, submitted)}><Vote size={16} />{sameChoice(draft, submitted) ? 'Vote submitted' : submitted ? 'Update vote' : 'Submit vote'}</button>{submitted && <button className="grid-choice-clear" type="button" disabled={busy || !canVote} onClick={() => onVote(null)}>Clear vote</button>}</div>
-        <p className="grid-choice-note" role="status">{!canVote ? 'Rejoin the room to vote.' : submitted ? `Your submitted vote: ${choiceName(submitted)}.` : 'Your vote is a suggestion. It won’t change the current grid.'}</p>
+        <p className="grid-choice-note" role="status">{!canVote ? own?.is_spectator ? 'You can vote in the next match.' : 'Rejoin the room to vote.' : submitted ? `Your submitted vote: ${choiceName(submitted)}.` : 'Your vote is a suggestion. It won’t change the current grid.'}</p>
       </form>
 
       <div className="grid-choice-results" aria-labelledby={`${id}-votes`}>

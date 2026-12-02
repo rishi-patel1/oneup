@@ -7,7 +7,7 @@ export function isArrowKey(key: string): key is ArrowKey {
 }
 
 /** Wrap along the current row or column, stopping only on an editable cell. */
-export function nextEditableCell(puzzle: Pick<Puzzle, 'size' | 'givens'>, selected: number, key: string): number {
+export function nextEditableCell(puzzle: Pick<Puzzle, 'size' | 'givens' | 'blocked'>, selected: number, key: string): number {
   const { size, givens } = puzzle;
   if (!isArrowKey(key) || !Number.isInteger(size) || size < 1 || !Array.isArray(givens) ||
       givens.length !== size * size || !Number.isInteger(selected) || selected < 0 || selected >= givens.length) return selected;
@@ -20,7 +20,7 @@ export function nextEditableCell(puzzle: Pick<Puzzle, 'size' | 'givens'>, select
     const nextRow = (row + rowStep * distance + size) % size;
     const nextColumn = (column + columnStep * distance + size) % size;
     const next = nextRow * size + nextColumn;
-    if (givens[next] === 0) return next;
+    if (givens[next] === 0 && !puzzle.blocked?.[next]) return next;
   }
   return selected;
 }

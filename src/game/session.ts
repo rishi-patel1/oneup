@@ -1,4 +1,4 @@
-import { isSolved, type Puzzle } from './engine';
+import { isBlocked, isSolved, type Puzzle } from './engine';
 
 export interface Snapshot {
   values: number[];
@@ -57,7 +57,7 @@ function canEdit(state: Session, puzzle: Puzzle, index: number): boolean {
     Number.isInteger(index) &&
     index >= 0 &&
     index < state.values.length &&
-    puzzle.givens[index] === 0
+    puzzle.givens[index] === 0 && !isBlocked(puzzle, index)
   );
 }
 
@@ -130,13 +130,13 @@ export function sessionReducer(state: Session, action: SessionAction): Session {
     }
     case 'toggle-note': {
       if (!canEdit(state, action.puzzle, action.index)) return state;
-      if (!Number.isInteger(action.value) || action.value < 1 || action.value > action.puzzle.size) return state;
+      if (action.puzzle.notesRule === 'none' || !Number.isInteger(action.value) || action.value < 1 || action.value > action.puzzle.size) return state;
       const next = snapshot(state);
       const notes = next.notes[action.index];
       next.values[action.index] = 0;
       next.notes[action.index] = notes.includes(action.value)
         ? notes.filter((value) => value !== action.value)
-        : [...notes, action.value].sort((a, b) => a - b);
+        : action.puzzle.notesRule === 'single' ? [action.value] : [...notes, action.value].sort((a, b) => a - b);
       return changed(state, next);
     }
     case 'clear-cell': {
@@ -179,6 +179,9 @@ function readSnapshot(puzzle: Puzzle, raw: unknown): Snapshot | null {
     const cellNotes: unknown = notes[index];
     if (!Array.isArray(cellNotes) || cellNotes.length > puzzle.size) return null;
     if (value !== 0 && cellNotes.length !== 0) return null;
+    if (isBlocked(puzzle, index) && (value !== 0 || cellNotes.length !== 0)) return null;
+    if (puzzle.notesRule === 'none' && cellNotes.length !== 0) return null;
+    if (puzzle.notesRule === 'single' && cellNotes.length > 1) return null;
     for (const note of cellNotes) {
       if (typeof note !== 'number' || !Number.isInteger(note) || note < 1 || note > puzzle.size) return null;
     }

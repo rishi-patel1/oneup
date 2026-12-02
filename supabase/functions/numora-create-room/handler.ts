@@ -4,10 +4,11 @@ import type { Difficulty } from '../_shared/engine.ts';
 export class RoomRequestError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
+export interface MatchSettings { mode: 'quick' | 'classic' | 'party'; rounds: 3 | 5; double_finale: boolean }
 
 interface Dependencies {
   authenticate: (request: Request) => Promise<{ id: string } | null>;
-  createRoom: (hostId: string, nickname: string, puzzle: GeneratedPuzzle) => Promise<string>;
+  createRoom: (hostId: string, nickname: string, puzzle: GeneratedPuzzle, settings?: MatchSettings) => Promise<string>;
   generate?: typeof generatePuzzle;
   corsHeaders: Record<string, string>;
 }
@@ -39,12 +40,18 @@ export function createRoomHandler(dependencies: Dependencies) {
       if (![5, 6, 7, 8, 9, 10].includes(body.size as number) || !['Easy', 'Medium', 'Hard'].includes(body.difficulty as string)) {
         return reply(400, { error: 'Choose a size from 5 to 10 and an Easy, Medium, or Hard puzzle.' });
       }
+      const mode = body.mode === undefined ? 'quick' : body.mode;
+      const rounds = body.rounds === undefined ? 3 : body.rounds;
+      const finale = body.double_finale === undefined ? false : body.double_finale;
+      if (!['quick', 'classic', 'party'].includes(mode as string) || ![3, 5].includes(rounds as number) || typeof finale !== 'boolean' || (finale && mode !== 'party')) {
+        return reply(400, { error: 'Choose Quick race, Classic, or Party with three or five rounds.' });
+      }
       const puzzle = (dependencies.generate ?? generatePuzzle)({
         size: body.size as 5 | 6 | 7 | 8 | 9 | 10,
         difficulty: body.difficulty as Difficulty,
         seed: crypto.randomUUID(),
       });
-      const code = await dependencies.createRoom(user.id, nickname, puzzle);
+      const code = await dependencies.createRoom(user.id, nickname, puzzle, mode === 'quick' ? undefined : { mode: mode as MatchSettings['mode'], rounds: rounds as 3 | 5, double_finale: finale });
       if (!/^[A-Z0-9]{6}$/.test(code)) throw new Error('Unexpected room code.');
       return reply(201, { code });
     } catch (error) {

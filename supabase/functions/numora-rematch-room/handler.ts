@@ -1,5 +1,6 @@
 import { generatePuzzle, type GeneratedPuzzle } from '../_shared/generator.ts';
-import type { Difficulty } from '../_shared/engine.ts';
+import { generatePartyPuzzle } from '../_shared/party-generator.ts';
+import type { Difficulty, NoteRule, StructuralModifier } from '../_shared/engine.ts';
 
 export class RematchRequestError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
@@ -7,17 +8,22 @@ export class RematchRequestError extends Error {
 
 export interface RematchUser { id: string; token: string }
 export type GridPhase = 'lobby' | 'finished';
+export interface PrepareSettings { matchMode: 'classic' | 'party'; partyVersion: number | null; newMatch: boolean }
 
 interface Dependencies {
   authenticate: (request: Request) => Promise<RematchUser | null>;
   getRoom: (token: string, code: string) => Promise<unknown>;
-  prepareGrid: (hostId: string, code: string, roundId: string, phase: GridPhase, puzzle: GeneratedPuzzle) => Promise<string>;
+  getPartyContext?: (token: string, code: string, roundId: string) => Promise<unknown>;
+  prepareGrid: (hostId: string, code: string, roundId: string, phase: GridPhase, puzzle: GeneratedPuzzle, settings?: PrepareSettings) => Promise<string>;
   generate?: typeof generatePuzzle;
+  generateParty?: typeof generatePartyPuzzle;
+  chooseMystery?: () => StructuralModifier;
   corsHeaders: Record<string, string>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const modifiers: StructuralModifier[] = ['blackout', 'parity', 'twins', 'consecutive', 'forbidden', 'rising', 'sums'];
 
 /** A verified host can prepare only the lobby or finished round they actually viewed. */
 export function createRematchHandler(dependencies: Dependencies) {
@@ -50,6 +56,8 @@ export function createRematchHandler(dependencies: Dependencies) {
         (body.difficulty !== undefined && !['Easy', 'Medium', 'Hard'].includes(body.difficulty as string))) {
         return reply(400, { error: 'Choose a grid size from 5 through 10 and a difficulty.' });
       }
+      if ((body.party_version !== undefined && (!Number.isSafeInteger(body.party_version) || (body.party_version as number) < 0)) ||
+        (body.new_match !== undefined && typeof body.new_match !== 'boolean')) return reply(400, { error: 'Reconnect to load the current match and Party choices.' });
 
       // Check the caller's scoped membership and host status before generating a board.
       const state = await dependencies.getRoom(user.token, code);
@@ -65,18 +73,39 @@ export function createRematchHandler(dependencies: Dependencies) {
       if (![5, 6, 7, 8, 9, 10].includes(room.size as number) || !['Easy', 'Medium', 'Hard'].includes(room.difficulty as string)) {
         throw new Error('Unexpected room settings.');
       }
-      const puzzle = (dependencies.generate ?? generatePuzzle)({
+      const match = state.match;
+      if (match !== undefined && match !== null && (!record(match) || !['classic', 'party'].includes(match.mode as string) || !['setup', 'running', 'finished'].includes(match.status as string))) throw new Error('Unexpected match context.');
+      const mode = record(match) ? match.mode as 'classic' | 'party' : null;
+      if (body.new_match && (!mode || !record(match) || match.status !== 'finished' || phase !== 'finished')) return reply(409, { error: 'Finish the match before starting a rematch.' });
+      if (record(match) && match.status === 'finished' && !body.new_match) return reply(409, { error: 'The match is complete. Start a rematch to play again.' });
+      const options = {
         size: (body.size ?? room.size) as 5 | 6 | 7 | 8 | 9 | 10,
         difficulty: (body.difficulty ?? room.difficulty) as Difficulty,
         seed: crypto.randomUUID(),
-      });
+      };
+      let puzzle: GeneratedPuzzle;
+      let partyVersion: number | null = null;
+      if (mode === 'party' && phase === 'lobby') {
+        if (body.party_version === undefined) return reply(409, { error: 'The Party choices changed. Refresh before applying this round.' });
+        if (!dependencies.getPartyContext) throw new Error('Party context unavailable.');
+        const context = await dependencies.getPartyContext(user.token, code, roundId);
+        if (!record(context) || !Number.isSafeInteger(context.version) || (context.version as number) < 0 ||
+          !['mystery', 'choose'].includes(context.selection as string) || !['normal', 'none', 'single'].includes(context.notes_rule as string)) throw new Error('Unexpected Party context.');
+        if (context.version !== body.party_version) return reply(409, { error: 'The Party choices changed. Refresh before applying this round.' });
+        const modifier = context.selection === 'mystery'
+          ? (dependencies.chooseMystery?.() ?? modifiers[crypto.getRandomValues(new Uint32Array(1))[0] % modifiers.length])
+          : context.modifier;
+        if (!['standard', ...modifiers].includes(modifier as StructuralModifier) || (context.selection === 'mystery' && modifier === 'standard')) throw new Error('Unexpected Party modifier.');
+        partyVersion = context.version as number;
+        puzzle = (dependencies.generateParty ?? generatePartyPuzzle)({ ...options, modifier: modifier as StructuralModifier, notesRule: context.notes_rule as NoteRule });
+      } else puzzle = (dependencies.generate ?? generatePuzzle)(options);
       // The database locks the room and repeats authorization/round checks atomically.
-      const nextCode = await dependencies.prepareGrid(user.id, code, roundId, phase, puzzle);
+      const nextCode = await dependencies.prepareGrid(user.id, code, roundId, phase, puzzle, mode ? { matchMode: mode, partyVersion, newMatch: body.new_match === true } : undefined);
       if (nextCode !== code) throw new Error('Unexpected room code.');
       return reply(201, { code });
     } catch (cause) {
       if (cause instanceof RematchRequestError) return reply(cause.status, { error: cause.message });
-      if (cause instanceof Error && cause.message.includes('within the search budget')) {
+      if (cause instanceof Error && /search budget/.test(cause.message)) {
         return reply(503, { error: 'We couldn’t build the next puzzle just now. Please try again.' });
       }
       return reply(500, { error: 'The next round could not be prepared. Please try again.' });

@@ -36,10 +36,21 @@ Deno.serve(createRematchHandler({
     }
     return data;
   },
-  prepareGrid: async (hostId, code, roundId, phase, puzzle) => {
+  getPartyContext: async (token, code, roundId) => {
+    const { data, error } = await scoped(token).rpc('numora_get_party_context', { p_code: code, p_round_id: roundId });
+    if (error) {
+      if (error.code === '42501') throw new RematchRequestError(403, 'Only the room host can apply a grid choice.');
+      if (error.code === '22023') throw new RematchRequestError(409, 'The Party choices changed. Refresh before applying this round.');
+      if (error.code === 'PGRST202') throw new RematchRequestError(503, 'Party setup is not available yet. Please try again later.');
+      throw new Error('Party context unavailable.');
+    }
+    return data;
+  },
+  prepareGrid: async (hostId, code, roundId, phase, puzzle, settings) => {
     const admin = createClient(url, serverKey, { auth: noSession });
-    const { data, error } = await admin.rpc('numora_prepare_room_grid', {
+    const { data, error } = await admin.rpc(settings ? 'numora_prepare_match_grid' : 'numora_prepare_room_grid', {
       p_host_id: hostId, p_code: code, p_round_id: roundId, p_phase: phase, p_puzzle: puzzle,
+      ...(settings ? { p_party_version: settings.partyVersion, p_new_match: settings.newMatch } : {}),
     });
     if (error) {
       if (error.code === '42501') throw new RematchRequestError(403, 'Only the room host can apply a grid choice.');
@@ -48,6 +59,8 @@ Deno.serve(createRematchHandler({
         throw new RematchRequestError(409, 'The room has changed. Reconnect before preparing another round.');
       }
       if (error.code === '22023') {
+        if (/party|challenge|votes/i.test(error.message)) throw new RematchRequestError(409, 'The Party choices changed. Refresh before applying this round.');
+        if (/match.*(?:finished|complete)|(?:finished|complete).*match/i.test(error.message)) throw new RematchRequestError(409, 'The match is complete. Start a rematch to play again.');
         if (/round.*changed/i.test(error.message)) throw new RematchRequestError(409, 'The room has already moved to another round. Reconnect to continue.');
         if (/phase/i.test(error.message)) throw new RematchRequestError(409, 'The grid voting phase has changed. Reconnect to see the current choice.');
         throw new RematchRequestError(400, 'The next puzzle could not be prepared. Please try again.');

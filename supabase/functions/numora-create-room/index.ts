@@ -26,10 +26,11 @@ Deno.serve(createRoomHandler({
     const { data, error } = await scoped.auth.getUser(authorization.slice(7));
     return !error && data.user ? { id: data.user.id } : null;
   },
-  createRoom: async (hostId, nickname, puzzle) => {
+  createRoom: async (hostId, nickname, puzzle, settings) => {
     const admin = createClient(url, serverKey, { auth: { persistSession: false, autoRefreshToken: false } });
-    const { data, error } = await admin.rpc('numora_create_room', {
+    const { data, error } = await admin.rpc(settings ? 'numora_create_match_room' : 'numora_create_room', {
       p_host_id: hostId, p_nickname: nickname, p_puzzle: puzzle,
+      ...(settings ? { p_mode: settings.mode, p_rounds: settings.rounds, p_double_finale: settings.double_finale } : {}),
     });
     if (error) {
       if (error.code === 'P0001' || error.code === '22023') throw new RoomRequestError(400, error.message);

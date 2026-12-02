@@ -54,10 +54,10 @@ test('known database errors remain useful, unexpected internals never reach clie
 });
 
 test('the Edge generator is an exact Deno-import-compatible copy of the versioned source', async () => {
-  for (const file of ['engine.ts', 'solver.ts', 'generator.ts']) {
+  for (const file of ['engine.ts', 'solver.ts', 'generator.ts', 'party-generator.ts']) {
     const source = await readFile(new URL(`../../src/game/${file}`, import.meta.url), 'utf8');
     const shared = await readFile(new URL(`../../supabase/functions/_shared/${file}`, import.meta.url), 'utf8');
-    const normalized = source.replace(/from '(\.\/(?:engine|solver))'/g, "from '$1.ts'");
+    const normalized = source.replace(/from '(\.\/(?:engine|solver|generator|party-generator))'/g, "from '$1.ts'");
     assert.equal(shared.split('\n').slice(2).join('\n'), normalized);
   }
 });
@@ -85,4 +85,28 @@ test('large-room requests forward 9×9 and 10×10 settings while keeping boards 
     assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: 'LARGE1' });
     assert.equal(generated, 1); assert.equal(committed, 1);
   }
+});
+
+test('Classic and Party creation send only validated match settings beside a server-generated placeholder', async () => {
+  for (const mode of ['classic', 'party'] as const) {
+    let committed = false;
+    const handler = createRoomHandler({ corsHeaders: {}, authenticate: async () => ({ id: 'verified' }),
+      generate: () => ({ id: 'private', size: 5, difficulty: 'Easy' } as never),
+      createRoom: async (host, nickname, puzzle, settings) => {
+        assert.equal(host, 'verified'); assert.equal(nickname, 'Match Goose'); assert.equal(puzzle.id, 'private');
+        assert.deepEqual(settings, { mode, rounds: 5, double_finale: mode === 'party' }); committed = true; return 'MATCH1';
+      } });
+    const response = await handler(request({ nickname: 'Match Goose', size: 5, difficulty: 'Easy', mode, rounds: 5, double_finale: mode === 'party', points: 500, seed: 'forged' }));
+    assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: 'MATCH1' }); assert.ok(committed);
+  }
+});
+
+test('unsupported match settings cannot generate or commit a room', async () => {
+  let generated = 0;
+  const handler = createRoomHandler({ corsHeaders: {}, authenticate: async () => ({ id: 'verified' }),
+    generate: () => { generated++; return {} as never; }, createRoom: async () => 'MATCH1' });
+  for (const patch of [{ mode: 'ranked' }, { rounds: 4 }, { mode: 'classic', double_finale: true }, { mode: 'party', double_finale: 1 }, { mode: null }]) {
+    assert.equal((await handler(request({ nickname: 'Match Goose', size: 5, difficulty: 'Easy', ...patch }))).status, 400);
+  }
+  assert.equal(generated, 0);
 });

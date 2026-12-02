@@ -142,7 +142,8 @@ test('same-room rematches retain the roster and isolate each round', async t => 
     });
     await t.test('new tokens restore the shared ready/countdown flow and a fresh valid finish', async () => {
       await ready(HOST,secondRound);
-      await assert.rejects(user(HOST,()=>rpc('select public.numora_start_room($1,$2)',[code,secondRound])), /every player is ready/);
+      // The retained guest explicitly left the last race; readiness below rejoins them.
+      await assert.rejects(user(HOST,()=>rpc('select public.numora_start_room($1,$2)',[code,secondRound])), /Invite at least one other player/);
       await ready(GUEST,secondRound);
       const countdown = await user(HOST,()=>rpc<State>('select public.numora_start_room($1,$2)',[code,secondRound]));
       assert.equal(countdown.room.status,'racing'); assert.equal(countdown.puzzle,null);

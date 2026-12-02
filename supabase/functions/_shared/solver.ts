@@ -1,8 +1,8 @@
 // Generated from src/game/solver.ts by npm run supabase:sync.
 // Edit the source file, then run the sync command.
-import type { Difficulty, Puzzle } from './engine.ts';
+import { readPuzzleRules, type Difficulty, type Puzzle, type PuzzleConstraints } from './engine.ts';
 
-export type SolverPuzzle = Pick<Puzzle, 'size' | 'givens' | 'rightWalls' | 'bottomWalls'>;
+export type SolverPuzzle = Pick<Puzzle, 'size' | 'givens' | 'rightWalls' | 'bottomWalls' | 'blocked' | 'constraints' | 'notesRule' | 'partyModifier'>;
 
 export interface SolverOptions {
   limit?: number;
@@ -34,6 +34,9 @@ interface Model {
   givens: number[];
   runs: number[][];
   domains: number[];
+  blocked: boolean[];
+  constraints: PuzzleConstraints;
+  relations: { a: number; b: number; accepts: (a: number, b: number) => boolean }[];
 }
 
 type Work = Omit<DifficultyAnalysis, 'difficulty' | 'solved' | 'score'>;
@@ -53,6 +56,10 @@ function buildModel(puzzle: SolverPuzzle): Model | null {
     if (!Number.isInteger(givens[index]) || givens[index] < 0 || givens[index] > size ||
       typeof rightWalls[index] !== 'boolean' || typeof bottomWalls[index] !== 'boolean') return null;
   }
+  const rules = readPuzzleRules(puzzle, size);
+  if (!rules) return null;
+  const blocked = rules.blocked ?? Array<boolean>(count).fill(false);
+  if (givens.some((value, index) => blocked[index] && value !== 0)) return null;
   const runs: number[][] = [];
   const limits = Array<number>(count).fill(size);
   for (let direction = 0; direction < 2; direction++) {
@@ -60,6 +67,13 @@ function buildModel(puzzle: SolverPuzzle): Model | null {
       let run: number[] = [];
       for (let offset = 0; offset < size; offset++) {
         const index = direction ? offset * size + line : line * size + offset;
+        if (blocked[index]) {
+          if (run.length) {
+            runs.push(run);
+            for (const cell of run) limits[cell] = Math.min(limits[cell], run.length);
+          }
+          run = []; continue;
+        }
         run.push(index);
         if (offset === size - 1 || (direction ? bottomWalls[index] : rightWalls[index])) {
           runs.push(run);
@@ -70,10 +84,19 @@ function buildModel(puzzle: SolverPuzzle): Model | null {
     }
   }
   if (givens.some((value, index) => value > limits[index])) return null;
-  return {
-    size, givens: [...givens], runs,
-    domains: givens.map((value, index) => value ? 1 << (value - 1) : (1 << limits[index]) - 1),
-  };
+  const constraints = rules.constraints ?? {};
+  const domains = givens.map((value, index) => blocked[index] ? 0 : value ? 1 << (value - 1) : (1 << limits[index]) - 1);
+  for (const rule of constraints.parity ?? []) for (let value = 1; value <= size; value++) {
+    if (value % 2 !== (rule.parity === 'odd' ? 1 : 0)) domains[rule.cell] &= ~(1 << (value - 1));
+  }
+  for (const rule of constraints.forbidden ?? []) domains[rule.cell] &= ~(1 << (rule.value - 1));
+  if (domains.some((mask, index) => !blocked[index] && mask === 0)) return null;
+  const relations: Model['relations'] = (constraints.links ?? []).map(rule => ({
+    a: rule.cells[0], b: rule.cells[1], accepts: rule.kind === 'equal' ? (a: number, b: number) => a === b
+      : rule.kind === 'consecutive' ? (a: number, b: number) => Math.abs(a - b) === 1 : (a: number, b: number) => a + b === rule.total,
+  }));
+  for (const path of constraints.paths ?? []) for (let i = 1; i < path.length; i++) relations.push({ a: path[i - 1], b: path[i], accepts: (a, b) => a < b });
+  return { size, givens: [...givens], runs, domains, blocked, constraints, relations };
 }
 
 /** Exhaust naked singles before hidden singles, and both before naked pairs.
@@ -99,6 +122,16 @@ function propagate(domains: number[], model: Model, work?: Work, root = false): 
     let nakedChanged = true;
     while (nakedChanged) {
       nakedChanged = false;
+      for (const relation of model.relations) {
+        const left = domains[relation.a], right = domains[relation.b];
+        let aMask = 0, bMask = 0;
+        for (let a = 1; a <= model.size; a++) if (left & (1 << (a - 1))) {
+          for (let b = 1; b <= model.size; b++) if ((right & (1 << (b - 1))) && relation.accepts(a, b)) { aMask |= 1 << (a - 1); bMask |= 1 << (b - 1); }
+        }
+        if (!aMask || !bMask) return false;
+        if (aMask !== left) { assignDomain(relation.a, aMask); nakedChanged = true; }
+        if (bMask !== right) { assignDomain(relation.b, bMask); nakedChanged = true; }
+      }
       for (const run of model.runs) {
         let taken = 0;
         for (const index of run) {

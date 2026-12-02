@@ -194,3 +194,65 @@ test('large grids can be chosen from either setup phase and retained for legacy 
     }
   }
 });
+
+const partyRoom = () => ({ ...state(), room: { ...state().room, status: 'lobby' }, match: { mode: 'party', status: 'setup' } });
+
+test('Party generation follows the authenticated majority context, never client challenge claims', async () => {
+  let generated = 0, prepared = 0;
+  const handler = createRematchHandler({ ...base(), getRoom: async () => partyRoom(),
+    getPartyContext: async (token, code, round) => {
+      assert.equal(token, 'verified-token'); assert.equal(code, CODE); assert.equal(round, ROUND);
+      return { version: 4, selection: 'choose', modifier: 'blackout', notes_rule: 'single' };
+    },
+    generateParty: options => { generated++; assert.equal(options.modifier, 'blackout'); assert.equal(options.notesRule, 'single'); assert.notEqual(options.seed, 'client-seed'); return fixture; },
+    prepareGrid: async (_id, _code, _round, phase, board, settings) => {
+      prepared++; assert.equal(phase, 'lobby'); assert.equal(board, fixture);
+      assert.deepEqual(settings, { matchMode: 'party', partyVersion: 4, newMatch: false }); return CODE;
+    } });
+  const response = await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', party_version: 4, modifier: 'forged', notes_rule: 'forged', seed: 'client-seed' }));
+  assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: CODE }); assert.equal(generated, 1); assert.equal(prepared, 1);
+});
+
+test('Mystery uses a server pick from the actual modifier pool and a stale ballot cannot prepare anything', async () => {
+  let generated = 0, prepared = 0;
+  const dependencies = { ...base(), getRoom: async () => partyRoom(),
+    getPartyContext: async () => ({ version: 5, selection: 'mystery', modifier: null, notes_rule: 'none' }),
+    chooseMystery: () => 'rising' as const,
+    generateParty: (options: { modifier: string; notesRule?: string }) => { generated++; assert.equal(options.modifier, 'rising'); assert.equal(options.notesRule, 'none'); return fixture; },
+    prepareGrid: async () => { prepared++; return CODE; } };
+  const handler = createRematchHandler(dependencies);
+  for (const party_version of [undefined, 4]) assert.equal((await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', party_version }))).status, 409);
+  assert.equal(generated, 0); assert.equal(prepared, 0);
+  assert.equal((await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', party_version: 5, modifier: 'blackout' }))).status, 201);
+  assert.equal(generated, 1); assert.equal(prepared, 1);
+});
+
+test('a finished match needs an explicit rematch while intermediate and Party-next rounds use plain placeholders', async () => {
+  let generated = 0, prepared = 0;
+  for (const mode of ['classic', 'party'] as const) {
+    const handler = createRematchHandler({ ...base(), getRoom: async () => ({ ...state(), match: { mode, status: 'finished' } }),
+      generate: () => { generated++; return fixture; },
+      getPartyContext: async () => { throw new Error('Must not query retired ballots.'); },
+      prepareGrid: async (_id, _code, _round, phase, board, settings) => { prepared++; assert.equal(phase, 'finished'); assert.equal(board, fixture); assert.deepEqual(settings, { matchMode: mode, partyVersion: null, newMatch: true }); return CODE; } });
+    assert.equal((await handler(request())).status, 409);
+    assert.equal((await handler(request({ code: CODE, round_id: ROUND, new_match: true }))).status, 201);
+  }
+  assert.equal(generated, 2); assert.equal(prepared, 2);
+  const running = createRematchHandler({ ...base(), getRoom: async () => ({ ...state(), match: { mode: 'party', status: 'running' } }),
+    getPartyContext: async () => { throw new Error('No old ballots.'); }, prepareGrid: async (_id, _code, _round, _phase, _board, settings) => { assert.deepEqual(settings, { matchMode: 'party', partyVersion: null, newMatch: false }); return CODE; } });
+  assert.equal((await running(request())).status, 201);
+  assert.equal((await running(request({ code: CODE, round_id: ROUND, new_match: true }))).status, 409);
+});
+
+test('untrusted Party context or malformed match extensions cannot leak internals or start generation', async () => {
+  let generated = 0;
+  const dependencies = { ...base(), getRoom: async () => partyRoom(), generateParty: () => { generated++; return fixture; } };
+  for (const context of [null, {}, { version: -1, selection: 'choose', modifier: 'blackout', notes_rule: 'normal' }, { version: 1, selection: 'choose', modifier: 'fog', notes_rule: 'normal' }, { version: 1, selection: 'mystery', modifier: null, notes_rule: 'forged' }]) {
+    const handler = createRematchHandler({ ...dependencies, getPartyContext: async () => context });
+    const response = await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', party_version: 1 }));
+    assert.equal(response.status, 500); assert.deepEqual(await response.json(), { error: 'The next round could not be prepared. Please try again.' });
+  }
+  const handler = createRematchHandler({ ...dependencies, getPartyContext: async () => ({ version: 1, selection: 'choose', modifier: 'blackout', notes_rule: 'normal' }) });
+  for (const patch of [{ party_version: -1 }, { party_version: '1' }, { new_match: 'yes' }]) assert.equal((await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', ...patch }))).status, 400);
+  assert.equal(generated, 0);
+});
