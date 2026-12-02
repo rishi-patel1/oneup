@@ -16,12 +16,15 @@ export interface MatchState {
   completed_rounds: number;
   standings: MatchStanding[];
 }
-export interface PartyChoice { selection: 'mystery' | 'choose'; modifier: StructuralModifier; notes_rule: NoteRule }
+export interface PartyChoice { selection: 'mystery' | 'choose'; size: GridChoice['size']; difficulty: Difficulty; modifier: StructuralModifier; notes_rule: NoteRule }
 export interface PartyVote extends PartyChoice { user_id: string }
 export interface PartyState {
   version: number;
   prepared: boolean;
   selection: PartyChoice['selection'];
+  size: GridChoice['size'] | null;
+  difficulty: Difficulty | null;
+  unified: boolean;
   modifier: StructuralModifier | null;
   notes_rule: NoteRule | null;
   votes: PartyVote[];
@@ -249,8 +252,9 @@ function parseMatch(raw: unknown): MatchState | null {
     status: raw.status as MatchState['status'], double_finale: raw.double_finale, completed_rounds: raw.completed_rounds, standings };
 }
 
-function parseParty(raw: unknown, match: MatchState | null, players: RoomPlayer[], status: RoomStatus): PartyState | null {
-  if (raw === undefined || raw === null) { ensure(match?.mode !== 'party'); return null; }
+function parseParty(raw: unknown, ballot: unknown, match: MatchState | null, players: RoomPlayer[], room: Pick<RoomState['room'], 'status' | 'size' | 'difficulty'>): PartyState | null {
+  const { status } = room;
+  if (raw === undefined || raw === null) { ensure(match?.mode !== 'party' && (ballot === undefined || ballot === null)); return null; }
   ensure(match?.mode === 'party' && record(raw));
   ensure(Object.keys(raw).every(key => ['version', 'prepared', 'selection', 'modifier', 'notes_rule', 'votes'].includes(key)));
   ensure(whole(raw.version, 0, Number.MAX_SAFE_INTEGER) && typeof raw.prepared === 'boolean' && (raw.selection === 'mystery' || raw.selection === 'choose'));
@@ -264,13 +268,37 @@ function parseParty(raw: unknown, match: MatchState | null, players: RoomPlayer[
     ensure(record(candidate) && Object.keys(candidate).every(key => ['user_id', 'selection', 'modifier', 'notes_rule'].includes(key)));
     ensure(isUuid(candidate.user_id) && !ids.has(candidate.user_id.toLowerCase()));
     const userId = candidate.user_id.toLowerCase();
-    ensure(players.some(player => player.user_id.toLowerCase() === userId && player.active));
+    ensure(players.some(player => player.user_id.toLowerCase() === userId && player.active && !player.is_spectator));
     ensure((candidate.selection === 'mystery' || candidate.selection === 'choose') && PARTY_MODIFIERS.includes(candidate.modifier as StructuralModifier) && NOTE_RULES.includes(candidate.notes_rule as NoteRule));
     ids.add(userId);
-    return { user_id: userId, selection: candidate.selection, modifier: candidate.modifier, notes_rule: candidate.notes_rule } as PartyVote;
+    return { user_id: userId, selection: candidate.selection, modifier: candidate.modifier, notes_rule: candidate.notes_rule,
+      size: room.size, difficulty: room.difficulty } as PartyVote;
   });
+  let size: GridChoice['size'] | null = raw.selection === 'mystery' && status === 'lobby' ? null : room.size;
+  let difficulty: Difficulty | null = size === null ? null : room.difficulty;
+  const unified = ballot !== undefined && ballot !== null;
+  if (unified) {
+    ensure(record(ballot) && Object.keys(ballot).every(key => ['version', 'size', 'difficulty', 'votes'].includes(key)) && ballot.version === 2);
+    if (raw.selection === 'mystery' && status === 'lobby') ensure(ballot.size === null && ballot.difficulty === null);
+    else {
+      ensure(sizes.includes(ballot.size as number) && levels.includes(ballot.difficulty as Difficulty));
+      size = ballot.size as GridChoice['size']; difficulty = ballot.difficulty as Difficulty;
+      if (status !== 'lobby' || raw.prepared) ensure(size === room.size && difficulty === room.difficulty);
+    }
+    ensure(Array.isArray(ballot.votes) && ballot.votes.length === votes.length);
+    const gridIds = new Set<string>();
+    for (const candidate of ballot.votes) {
+      ensure(record(candidate) && Object.keys(candidate).every(key => ['user_id', 'size', 'difficulty'].includes(key)));
+      ensure(isUuid(candidate.user_id) && sizes.includes(candidate.size as number) && levels.includes(candidate.difficulty as Difficulty));
+      const userId = candidate.user_id.toLowerCase();
+      const vote = votes.find(item => item.user_id === userId);
+      ensure(vote && !gridIds.has(userId));
+      if (vote.selection === 'mystery') ensure(candidate.size === 6 && candidate.difficulty === 'Medium' && vote.modifier === 'blackout' && vote.notes_rule === 'normal');
+      gridIds.add(userId); vote.size = candidate.size as GridChoice['size']; vote.difficulty = candidate.difficulty as Difficulty;
+    }
+  }
   return { version: raw.version, prepared: raw.prepared, selection: raw.selection, modifier: raw.modifier as StructuralModifier | null,
-    notes_rule: raw.notes_rule as NoteRule | null, votes };
+    notes_rule: raw.notes_rule as NoteRule | null, size, difficulty, unified, votes };
 }
 
 function ensureProgressRules(puzzle: PublicPuzzle, progress: { values: number[]; notes: number[][] }) {
@@ -509,7 +537,7 @@ export function parseRoomState(raw: unknown, viewerId?: string): RoomState {
     ensureProgressRules(puzzle, self);
   }
   const previousRound = parsePreviousRound(raw.previous_round, (source.round_id ?? source.id) as string, raw.server_now);
-  const party = parseParty(raw.party, match, players, source.status);
+  const party = parseParty(raw.party, raw.party_ballot, match, players, { status: source.status, size, difficulty: source.difficulty as Difficulty });
   if (party && puzzle) {
     ensure(party.prepared && puzzle.partyModifier === party.modifier && (puzzle.notesRule ?? 'normal') === party.notes_rule);
   }

@@ -213,6 +213,61 @@ test('Party generation follows the authenticated majority context, never client 
   assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: CODE }); assert.equal(generated, 1); assert.equal(prepared, 1);
 });
 
+test('a unified ballot generates the complete winning setup instead of independently requested grid settings', async () => {
+  let prepared = false;
+  const handler = createRematchHandler({ ...base(), getRoom: async () => partyRoom(),
+    getPartyContext: async () => ({ ballot_version: 2, version: 8, selection: 'choose', size: 9, difficulty: 'Hard', modifier: 'sums', notes_rule: 'single' }),
+    generateParty: options => {
+      assert.equal(options.size, 9); assert.equal(options.difficulty, 'Hard');
+      assert.equal(options.modifier, 'sums'); assert.equal(options.notesRule, 'single'); return fixture;
+    },
+    prepareGrid: async (_id, _code, _round, phase, _board, settings) => {
+      assert.equal(phase, 'lobby'); assert.equal(settings?.partyVersion, 8); prepared = true; return CODE;
+    } });
+  const response = await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', party_version: 8, size: 5, difficulty: 'Easy', modifier: 'blackout', notes_rule: 'normal' }));
+  assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: CODE }); assert.equal(prepared, true);
+});
+
+test('unified Mystery selects size, difficulty, modifier and notes on the server after freshness checks', async () => {
+  for (const size of [5, 10] as const) {
+    let picked = 0, generated = 0;
+    const difficulty = size === 5 ? 'Easy' : 'Hard';
+    const notesRule = size === 5 ? 'none' : 'single';
+    const handler = createRematchHandler({ ...base(), getRoom: async () => partyRoom(),
+      getPartyContext: async () => ({ ballot_version: 2, version: 9, selection: 'mystery', size: null, difficulty: null, modifier: null, notes_rule: null }),
+      chooseMysterySize: () => { picked++; return size; }, chooseMysteryDifficulty: () => difficulty,
+      chooseMystery: () => 'rising', chooseMysteryNotes: () => notesRule,
+      generateParty: options => {
+        generated++; assert.equal(options.size, size); assert.equal(options.difficulty, difficulty);
+        assert.equal(options.modifier, 'rising'); assert.equal(options.notesRule, notesRule); return fixture;
+      } });
+    const body = { code: CODE, round_id: ROUND, phase: 'lobby', size: 7, difficulty: 'Medium', modifier: 'sums', notes_rule: 'normal' };
+    assert.equal((await handler(request({ ...body, party_version: 8 }))).status, 409);
+    assert.equal(picked, 0); assert.equal(generated, 0);
+    const response = await handler(request({ ...body, party_version: 9 }));
+    assert.equal(response.status, 201); assert.deepEqual(await response.json(), { code: CODE });
+    assert.equal(picked, 1); assert.equal(generated, 1);
+  }
+});
+
+test('malformed unified winners and disclosed Mystery settings fail before generation', async () => {
+  const winner = { ballot_version: 2, version: 1, selection: 'choose', size: 6, difficulty: 'Medium', modifier: 'blackout', notes_rule: 'normal' };
+  const mystery = { ...winner, selection: 'mystery', size: null, difficulty: null, modifier: null, notes_rule: null };
+  let generated = 0;
+  for (const context of [
+    { ...winner, ballot_version: 3 }, { ...winner, size: 11 }, { ...winner, size: 5.5 },
+    { ...winner, difficulty: null }, { ...winner, notes_rule: null },
+    { ...mystery, size: 10 }, { ...mystery, difficulty: 'Hard' }, { ...mystery, modifier: 'sums' }, { ...mystery, notes_rule: 'normal' },
+  ]) {
+    const handler = createRematchHandler({ ...base(), getRoom: async () => partyRoom(), getPartyContext: async () => context,
+      generateParty: () => { generated++; return fixture; } });
+    const response = await handler(request({ code: CODE, round_id: ROUND, phase: 'lobby', party_version: 1 }));
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: 'The next round could not be prepared. Please try again.' });
+  }
+  assert.equal(generated, 0);
+});
+
 test('Mystery uses a server pick from the actual modifier pool and a stale ballot cannot prepare anything', async () => {
   let generated = 0, prepared = 0;
   const dependencies = { ...base(), getRoom: async () => partyRoom(),

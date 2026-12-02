@@ -554,6 +554,8 @@ test('match and Party metadata are bounded public state with shared ranks and no
   assert.equal(parsed.match!.mode, 'party');
   assert.deepEqual(parsed.match!.standings.map(player => player.rank), [1, 1]);
   assert.equal(parsed.party!.votes[0].modifier, 'blackout');
+  assert.equal(parsed.party!.unified, false);
+  assert.equal(parsed.party!.votes[0].size, 5);
   for (const patch of [{ total_rounds: 4 }, { round_number: 0 }, { completed_rounds: 4 }, { double_finale: 'yes' }, { seed: 'secret' }, { standings: [{ ...raw.match.standings[0], points: 51 }] }, { standings: [{ ...raw.match.standings[0], rank: 2 }] }]) {
     assert.throws(() => parseRoomState({ ...raw, match: { ...raw.match, ...patch } }), RoomDataError);
   }
@@ -562,6 +564,40 @@ test('match and Party metadata are bounded public state with shared ranks and no
   }
   assert.throws(() => parseRoomState({ ...raw, match: null }), RoomDataError);
   assert.throws(() => parseRoomState({ ...raw, party: null }), RoomDataError);
+});
+
+test('one round ballot joins grid preferences to each named challenge vote without changing the legacy payload', () => {
+  const raw = { ...state(), room: { ...state().room, status: 'lobby', starts_at: null }, self: null, puzzle: null,
+    match: matchState(), party: { ...partyState(), prepared: false },
+    party_ballot: { version: 2, size: 10, difficulty: 'Hard', votes: [{ user_id: host, size: 10, difficulty: 'Hard' }] } };
+  const parsed = parseRoomState(raw);
+  assert.equal(parsed.party!.unified, true);
+  assert.equal(parsed.party!.size, 10);
+  assert.equal(parsed.party!.difficulty, 'Hard');
+  assert.deepEqual(parsed.party!.votes[0], { user_id: host, selection: 'choose', size: 10, difficulty: 'Hard', modifier: 'blackout', notes_rule: 'single' });
+  for (const patch of [
+    { version: 3 }, { size: null }, { difficulty: 'Expert' }, { seed: 'hidden' }, { votes: [] },
+    { votes: [{ user_id: guest, size: 10, difficulty: 'Hard' }] },
+    { votes: [{ user_id: host, size: 11, difficulty: 'Hard' }] },
+    { votes: [{ user_id: host, size: 10, difficulty: 'Hard', solution: [1] }] },
+  ]) assert.throws(() => parseRoomState({ ...raw, party_ballot: { ...raw.party_ballot, ...patch } }), RoomDataError);
+  assert.throws(() => parseRoomState({ ...state(), party_ballot: raw.party_ballot }), RoomDataError);
+});
+
+test('unified Mystery hides the grid through the lobby and reveals consistent actual settings at countdown', () => {
+  const raw = { ...state(), room: { ...state().room, status: 'lobby', starts_at: null }, self: null, puzzle: null,
+    match: matchState(), party: { ...partyState(), selection: 'mystery', modifier: null, notes_rule: null,
+      votes: [{ user_id: host, selection: 'mystery', modifier: 'blackout', notes_rule: 'normal' }] },
+    party_ballot: { version: 2, size: null, difficulty: null, votes: [{ user_id: host, size: 6, difficulty: 'Medium' }] } };
+  const parsed = parseRoomState(raw);
+  assert.equal(parsed.party!.size, null); assert.equal(parsed.party!.difficulty, null);
+  assert.equal(parsed.party!.votes[0].size, 6);
+  assert.throws(() => parseRoomState({ ...raw, party_ballot: { ...raw.party_ballot, size: 10, difficulty: 'Hard' } }), RoomDataError);
+  assert.throws(() => parseRoomState({ ...raw, party_ballot: { ...raw.party_ballot, votes: [{ user_id: host, size: 5, difficulty: 'Easy' }] } }), RoomDataError);
+  const racing = { ...raw, room: { ...state().room, starts_at: '2026-11-19T12:00:03.000Z' },
+    party: { ...raw.party, modifier: 'sums', notes_rule: 'none' }, party_ballot: { ...raw.party_ballot, size: 5, difficulty: 'Easy' } };
+  assert.equal(parseRoomState(racing).party!.size, 5);
+  assert.throws(() => parseRoomState({ ...racing, party_ballot: { ...racing.party_ballot, size: 10 } }), RoomDataError);
 });
 
 test('Mystery choices stay undisclosed in the lobby while Classic late arrivals can keep spectating', () => {

@@ -17,7 +17,13 @@ function ruleBoard(kind:string,notesRule='normal'){
  const byKind:Record<string,object>={standard:{},parity:{constraints:{parity:[{cell:0,parity:'odd'},{cell:1,parity:'even'}]}},twins:{constraints:{links:[{kind:'equal',cells:[0,9]}]}},consecutive:{constraints:{links:[{kind:'consecutive',cells:[0,1]}]}},forbidden:{constraints:{forbidden:[{cell:0,value:2}]}},rising:{constraints:{paths:[[0,1,2]]}},sums:{constraints:{links:[{kind:'sum',cells:[0,8],total:6}]}},blackout:{blocked:Array.from({length:25},(_,i)=>Math.floor(i/5)===2||i%5===2),solution:Array.from({length:25},(_,i)=>Math.floor(i/5)===2||i%5===2?0:(Math.floor(i/5)%3+i%5%3)%2+1)}};
  return {...base,...byKind[kind]};
 }
-type State={room:{id:string;round_id:string;code:string;status:string;size:number;starts_at:string|null;pause_version:number};players:{user_id:string;nickname:string;is_spectator:boolean;ready:boolean;active:boolean;progress_count:number;finished_at:string|null;elapsed_ms:number|null}[];match:null|{id:string;mode:string;round_number:number;total_rounds:number;completed_rounds:number;status:string;standings:{user_id:string;points:number;wins:number;rank:number}[]};party:null|{version:number;prepared:boolean;selection:string;modifier:string|null;notes_rule:string|null;votes:unknown[]};puzzle:Record<string,unknown>|null;self:{values:number[];notes:number[][]}|null};
+function fullGrid(size:number,difficulty:string,modifier='sums',notesRule='normal'){
+ return {id:'round-vote-test',title:'Whole round ballot',description:'A complete ballot contract fixture.',size,difficulty,
+  givens:Array(size*size).fill(0),solution:Array.from({length:size*size},(_,i)=>(Math.floor(i/size)+i%size)%size+1),
+  rightWalls:Array(size*size).fill(false),bottomWalls:Array(size*size).fill(false),partyModifier:modifier,notesRule,
+  ...(modifier==='sums'?{constraints:{links:[{kind:'sum',cells:[0,size],total:3}]}}:modifier==='twins'?{constraints:{links:[{kind:'equal',cells:[0,size*2-1]}]}}:{})};
+}
+type State={room:{id:string;round_id:string;code:string;status:string;size:number;difficulty:string;starts_at:string|null;pause_version:number};players:{user_id:string;nickname:string;is_spectator:boolean;ready:boolean;active:boolean;progress_count:number;finished_at:string|null;elapsed_ms:number|null}[];match:null|{id:string;mode:string;round_number:number;total_rounds:number;completed_rounds:number;status:string;standings:{user_id:string;points:number;wins:number;rank:number}[]};party:null|{version:number;prepared:boolean;selection:string;modifier:string|null;notes_rule:string|null;votes:unknown[]};party_ballot?:{version:2;size:number|null;difficulty:string|null;votes:{user_id:string;size:number;difficulty:string}[]};puzzle:Record<string,unknown>|null;self:{values:number[];notes:number[][]}|null};
 
 test('matches keep scoring private and authoritative while Party rules share one validated board',async t=>{
  const db=new PGlite();
@@ -42,7 +48,8 @@ test('matches keep scoring private and authoritative while Party rules share one
    const finish=(i:number,board=standard as any,notes=empty(board.size))=>user(ids[i],()=>rpc('public.numora_submit_solution',[code,board.solution,JSON.stringify(notes),state.room.round_id,state.room.pause_version],['','::integer[]','::jsonb']));
    const save=(i:number,values:number[],notes:number[][])=>user(ids[i],()=>rpc('public.numora_save_progress',[code,values,JSON.stringify(notes),state.room.round_id,state.room.pause_version],['','::integer[]','::jsonb']));
    const vote=(i:number,selection='choose',modifier='blackout',notes='normal',token=state.room.round_id)=>user(ids[i],()=>rpc('public.numora_vote_party',[code,token,selection,modifier,notes]));
-   return{ids,code,read,join,prepare,refresh,ready,start,giveUp,finish,save,vote,state:()=>state};
+   const roundVote=(i:number,selection='choose',size:number|null=5,difficulty:string|null='Easy',modifier:string|null='blackout',notes:string|null='normal',token=state.room.round_id)=>user(ids[i],()=>rpc('public.numora_vote_round',[code,token,selection,size,difficulty,modifier,notes]));
+   return{ids,code,read,join,prepare,refresh,ready,start,giveUp,finish,save,vote,roundVote,state:()=>state};
   }
 
   await t.test('all seven structural families validate and legal but wrong drafts remain saveable',async()=>{
@@ -96,8 +103,8 @@ test('matches keep scoring private and authoritative while Party rules share one
    const f=await fixture('party');await f.join(2);await f.refresh();assert.equal(f.state().party!.prepared,false);await assert.rejects(f.ready(0),/Apply.*Party vote/);
    await f.vote(0,'choose','parity','normal');await f.vote(1,'mystery','twins','none');let s=await f.refresh();assert.equal(s.party!.selection,'choose');assert.equal(s.party!.modifier,'parity');assert.equal(s.party!.notes_rule,'normal');
    await f.vote(2,'mystery','blackout','none');s=await f.refresh();assert.equal(s.party!.selection,'mystery');assert.equal(s.party!.modifier,null);assert.equal(s.party!.notes_rule,null);
-   const context=await user(f.ids[0],()=>rpc<any>('public.numora_get_party_context',[f.code,s.room.round_id]));assert.equal(context.notes_rule,'none');assert.equal(context.modifier,null);
-   const b=ruleBoard('twins','none');await assert.rejects(f.prepare(b,'lobby',context.version-1),/Party vote has changed/);await assert.rejects(f.prepare(ruleBoard('twins','normal'),'lobby',context.version),/does not match.*Party vote/);
+   const context=await user(f.ids[0],()=>rpc<any>('public.numora_get_party_context',[f.code,s.room.round_id]));assert.equal(context.notes_rule,null);assert.equal(context.modifier,null);assert.equal(context.size,null);assert.equal(context.difficulty,null);
+   const b=ruleBoard('twins','none');await assert.rejects(f.prepare(b,'lobby',context.version-1),/Party vote has changed/);await assert.rejects(f.prepare(ruleBoard('standard','normal'),'lobby',context.version),/does not match.*Party vote/);
    const old=s.room.round_id;await f.prepare(b,'lobby',context.version);s=await f.refresh();assert.notEqual(s.room.round_id,old);assert.equal(s.party!.prepared,true);assert.equal(s.party!.votes.length,3);assert.equal(s.party!.modifier,null);assert.equal(s.puzzle,null);
    await f.ready(0);const version=s.party!.version;await f.vote(1,'choose','sums','single');s=await f.refresh();assert.ok(s.party!.version>version);assert.equal(s.party!.prepared,false);assert.ok(s.players.every(p=>!p.ready));
    const before=s.party!.version;await f.vote(1,'choose','sums','single');assert.equal((await f.refresh()).party!.version,before);
@@ -114,6 +121,78 @@ test('matches keep scoring private and authoritative while Party rules share one
    await f.vote(0,'choose','standard','none');await f.vote(1,'choose','standard','none');s=await f.refresh();const plain=ruleBoard('standard','none');await f.prepare(plain,'lobby',s.party!.version);await f.refresh();await f.start();s=f.state();assert.equal(s.match!.standings.find(p=>p.user_id===f.ids[2])!.points,0);assert.equal(s.match!.standings.length,3);notes[0]=[1];await assert.rejects(f.save(0,Array(25).fill(0),notes),/notes rule/);
    await db.query("update public.numora_rooms set paused_at=clock_timestamp()-interval '5 seconds',resumes_at=clock_timestamp()-interval '1 second',pause_id=gen_random_uuid(),pause_version=pause_version+1 where id=$1",[s.room.id]);f.state().room.pause_version++;
    await assert.rejects(f.save(0,Array(25).fill(0),notes),/notes rule/);await f.save(0,Array(25).fill(0),empty());
+  });
+  await t.test('one complete round setup wins rather than a mixture of independent majorities',async()=>{
+   const f=await fixture('party');await f.join(2);await f.join(3);await f.refresh();
+   await f.roundVote(0,'choose',5,'Easy','parity','normal');
+   await f.roundVote(1,'choose',8,'Hard','sums','single');
+   await f.roundVote(2,'choose',8,'Hard','sums','single');
+   await f.roundVote(3,'choose',5,'Easy','sums','normal');
+   let s=await f.refresh();assert.equal(s.party!.selection,'choose');assert.equal(s.party!.modifier,'sums');assert.equal(s.party!.notes_rule,'single');assert.equal(s.party_ballot!.size,8);assert.equal(s.party_ballot!.difficulty,'Hard');
+   assert.deepEqual(Object.keys(s.party!).sort(),['modifier','notes_rule','prepared','selection','version','votes']);
+   assert.ok(s.party!.votes.every(v=>Object.keys(v as object).sort().join(',')==='modifier,notes_rule,selection,user_id'));
+   await assert.rejects(f.prepare(fullGrid(5,'Hard','sums','single'),'lobby',s.party!.version),/does not match.*Party vote/);
+   await assert.rejects(f.prepare(fullGrid(8,'Easy','sums','single'),'lobby',s.party!.version),/does not match.*Party vote/);
+   await assert.rejects(f.prepare(fullGrid(8,'Hard','sums','normal'),'lobby',s.party!.version),/does not match.*Party vote/);
+   await assert.rejects(f.prepare(fullGrid(8,'Hard','twins','single'),'lobby',s.party!.version),/does not match.*Party vote/);
+   await f.prepare(fullGrid(8,'Hard','sums','single'),'lobby',s.party!.version);s=await f.refresh();assert.equal(s.room.size,8);assert.equal(s.room.difficulty,'Hard');assert.equal(s.party!.prepared,true);
+   await f.ready(0);const previousVersion=s.party!.version;
+   await f.roundVote(1,'choose',9,'Medium','rising','none');s=await f.refresh();assert.ok(s.party!.version>previousVersion);assert.equal(s.party!.prepared,false);assert.ok(s.players.every(p=>!p.ready));
+   await assert.rejects(f.prepare(fullGrid(8,'Hard','sums','single'),'lobby',previousVersion),/Party vote has changed/);
+  });
+  await t.test('the host breaks only complete-ballot ties and cannot overrule more votes',async()=>{
+   const f=await fixture('party');await f.join(2);await f.refresh();
+   await f.roundVote(0,'choose',10,'Hard','sums','none');await f.roundVote(1,'choose',5,'Easy','blackout','normal');
+   let s=await f.refresh();assert.equal(s.party_ballot!.size,10);assert.equal(s.party!.modifier,'sums');
+   await f.roundVote(2,'choose',5,'Easy','blackout','normal');s=await f.refresh();assert.equal(s.party_ballot!.size,5);assert.equal(s.party!.modifier,'blackout');assert.equal(s.party!.notes_rule,'normal');
+   await db.query('update public.numora_players set active=false where room_id=$1 and user_id=$2',[s.room.id,f.ids[0]]);
+   s=await f.read(1);assert.equal(s.party_ballot!.size,5);assert.equal(s.party_ballot!.votes.length,2);
+  });
+  await t.test('Mystery is one canonical ballot and hides grid settings even from member table reads until countdown',async()=>{
+   const f=await fixture('party');await f.roundVote(0,'mystery',10,'Hard','sums','none');let s=await f.refresh();const version=s.party!.version;
+   await f.roundVote(0,'mystery',null,null,null,null);s=await f.refresh();assert.equal(s.party!.version,version);
+   await f.roundVote(1,'mystery',5,'Easy','twins','single');s=await f.refresh();assert.equal(s.party!.selection,'mystery');assert.equal(s.party_ballot!.size,null);assert.equal(s.party_ballot!.difficulty,null);
+   assert.ok(s.party_ballot!.votes.every(v=>v.size===6&&v.difficulty==='Medium'));
+   assert.ok(s.party!.votes.every((v:any)=>v.modifier==='blackout'&&v.notes_rule==='normal'));
+   const context=await user(f.ids[0],()=>rpc<any>('public.numora_get_party_context',[f.code,s.room.round_id]));assert.equal(context.ballot_version,2);for(const key of ['size','difficulty','modifier','notes_rule'])assert.equal(context[key],null);
+   const actual=fullGrid(10,'Hard','twins','none');await f.prepare(actual,'lobby',s.party!.version);s=await f.refresh();assert.equal(s.room.size,6);assert.equal(s.room.difficulty,'Medium');assert.equal(s.party_ballot!.size,null);assert.equal(s.party_ballot!.difficulty,null);assert.equal(s.puzzle,null);assert.equal(s.self,null);
+   const publicSettings=await user(f.ids[1],()=>db.query<{size:number;difficulty:string}>('select size,difficulty from public.numora_rooms where id=$1',[s.room.id]));assert.deepEqual(publicSettings.rows,[{size:6,difficulty:'Medium'}]);
+   for(const p of s.players)assert.equal((p as any).grid_vote,null);
+   await f.ready(0);await f.ready(1);s=await user(f.ids[0],()=>rpc('public.numora_start_room',[f.code,s.room.round_id]));assert.equal(s.room.status,'racing');assert.equal(s.room.size,10);assert.equal(s.room.difficulty,'Hard');assert.equal(s.party_ballot!.size,10);assert.equal(s.party_ballot!.difficulty,'Hard');assert.equal(s.party!.modifier,'twins');assert.equal(s.party!.notes_rule,'none');assert.equal(s.puzzle,null);
+  });
+  await t.test('single round ballot validates settings, membership and version while the legacy grid vote cannot bypass it',async()=>{
+   const f=await fixture('party');let s=f.state();
+   for(const args of [[4,'Easy','blackout','normal'],[11,'Easy','blackout','normal'],[5,'Expert','blackout','normal'],[5,'Easy','broken','normal'],[5,'Easy','blackout','many'],[null,'Easy','blackout','normal'],[5,null,'blackout','normal']]){
+    await assert.rejects(user(f.ids[0],()=>rpc('public.numora_vote_round',[f.code,s.room.round_id,'choose',...args])),/Choose a grid size/);
+   }
+   for(const size of [5,6,7,8,9,10]){await f.roundVote(0,'choose',size,'Medium','parity','single');s=await f.refresh();assert.equal(s.party_ballot!.size,size);}
+   await assert.rejects(user(f.ids[0],()=>rpc('public.numora_vote_grid',[f.code,s.room.round_id,'lobby',8,'Hard'])),/single round vote/);
+   for(const name of ['anon','authenticated','service_role'])await assert.rejects(role(name,name==='authenticated'?f.ids[4]:null,()=>rpc('public.numora_vote_round',[f.code,s.room.round_id,'choose',5,'Easy','blackout','normal'])),/permission denied|Sign in|Join this room/);
+   await assert.rejects(f.roundVote(0,'choose',5,'Easy','blackout','normal',randomUUID()),/round has changed/);
+   await db.query('update public.numora_players set is_spectator=true where room_id=$1 and user_id=$2',[s.room.id,f.ids[1]]);await assert.rejects(f.roundVote(1),/Only players in the next round/);
+   await db.query("update public.numora_rooms set last_activity_at=clock_timestamp()-interval '25 hours' where code=$1",[f.code]);await assert.rejects(f.roundVote(0),/room has expired/);
+  });
+  await t.test('players can join prepared Mystery lobbies of any hidden size and then start with matching private progress',async()=>{
+   for(const size of [5,10]){
+    const f=await fixture('party');await f.roundVote(0,'mystery');await f.roundVote(1,'mystery');let s=await f.refresh();const board=fullGrid(size,'Hard','sums','single');
+    await f.prepare(board,'lobby',s.party!.version);s=await f.refresh();assert.equal(s.party!.prepared,true);assert.equal(s.room.size,6);
+    await f.join(2);s=await f.refresh();assert.equal(s.party!.prepared,false);assert.equal(s.players.length,3);assert.equal(s.players.find(p=>p.user_id===f.ids[2])!.is_spectator,false);
+    const progress=(await db.query<{count:number}>('select cardinality(values) count from numora_private.progress where room_id=$1 and user_id=$2',[s.room.id,f.ids[2]])).rows[0];assert.equal(progress.count,size*size);
+    await f.prepare(board,'lobby',s.party!.version);await f.refresh();await f.start();s=await f.read(2);assert.equal(s.room.size,size);assert.equal(s.puzzle!.size,size);assert.equal(s.self!.values.length,size*size);assert.equal(s.self!.notes.length,size*size);assert.equal(s.party_ballot!.size,size);
+   }
+  });
+  await t.test('replaying the ballot migration preserves prepared complete votes, Mystery grids and readiness',async()=>{
+   const migration=readFileSync(new URL('20261202080531_numora_unified_party_ballot.sql',dir),'utf8');
+   const chosen=await fixture('party');await chosen.roundVote(0,'choose',8,'Hard','sums','single');await chosen.roundVote(1,'choose',8,'Hard','sums','single');let s=await chosen.refresh();await chosen.prepare(fullGrid(8,'Hard','sums','single'),'lobby',s.party!.version);s=await chosen.refresh();await chosen.ready(0);
+   const chooseBefore=await chosen.refresh();
+   const mystery=await fixture('party');await mystery.roundVote(0,'mystery');await mystery.roundVote(1,'mystery');s=await mystery.refresh();const board=fullGrid(10,'Hard','sums','none');await mystery.prepare(board,'lobby',s.party!.version);await mystery.refresh();await mystery.ready(0);const mysteryBefore=await mystery.refresh();
+   await db.exec(migration);
+   for(const [f,before] of [[chosen,chooseBefore],[mystery,mysteryBefore]] as const){
+    const after=await f.refresh();assert.deepEqual(after.room,before.room);assert.deepEqual(after.party,before.party);assert.deepEqual(after.party_ballot,before.party_ballot);assert.equal(after.players.find(p=>p.user_id===f.ids[0])!.ready,true);
+   }
+   assert.equal((await db.query<{data:any}>('select data from numora_private.puzzles where room_id=$1',[mysteryBefore.room.id])).rows[0].data.size,10);
+   await mystery.ready(1);s=await user(mystery.ids[0],()=>rpc('public.numora_start_room',[mystery.code,mysteryBefore.room.round_id]));const raceBefore=s;
+   await db.exec(migration);s=await mystery.refresh();assert.deepEqual(s.room,raceBefore.room);assert.deepEqual(s.party,raceBefore.party);assert.deepEqual(s.party_ballot,raceBefore.party_ballot);assert.equal(s.room.size,10);assert.equal(s.room.difficulty,'Hard');
   });
   await t.test('Party final points double only when selected, equal times share placement and match rank',async()=>{
    const f=await fixture('party',3,true);

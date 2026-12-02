@@ -18,12 +18,19 @@ interface Dependencies {
   generate?: typeof generatePuzzle;
   generateParty?: typeof generatePartyPuzzle;
   chooseMystery?: () => StructuralModifier;
+  chooseMysterySize?: () => 5 | 6 | 7 | 8 | 9 | 10;
+  chooseMysteryDifficulty?: () => Difficulty;
+  chooseMysteryNotes?: () => NoteRule;
   corsHeaders: Record<string, string>;
 }
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const modifiers: StructuralModifier[] = ['blackout', 'parity', 'twins', 'consecutive', 'forbidden', 'rising', 'sums'];
+const sizes = [5, 6, 7, 8, 9, 10] as const;
+const levels: Difficulty[] = ['Easy', 'Medium', 'Hard'];
+const notes: NoteRule[] = ['normal', 'none', 'single'];
+const randomChoice = <T>(choices: readonly T[]): T => choices[crypto.getRandomValues(new Uint32Array(1))[0] % choices.length];
 
 /** A verified host can prepare only the lobby or finished round they actually viewed. */
 export function createRematchHandler(dependencies: Dependencies) {
@@ -90,14 +97,29 @@ export function createRematchHandler(dependencies: Dependencies) {
         if (!dependencies.getPartyContext) throw new Error('Party context unavailable.');
         const context = await dependencies.getPartyContext(user.token, code, roundId);
         if (!record(context) || !Number.isSafeInteger(context.version) || (context.version as number) < 0 ||
-          !['mystery', 'choose'].includes(context.selection as string) || !['normal', 'none', 'single'].includes(context.notes_rule as string)) throw new Error('Unexpected Party context.');
+          !['mystery', 'choose'].includes(context.selection as string) ||
+          (context.ballot_version !== undefined && context.ballot_version !== 2)) throw new Error('Unexpected Party context.');
         if (context.version !== body.party_version) return reply(409, { error: 'The Party choices changed. Refresh before applying this round.' });
+        const unified = context.ballot_version === 2;
+        let partyOptions = options;
+        let notesRule: unknown = context.notes_rule;
+        if (unified) {
+          if (context.selection === 'mystery') {
+            if (context.size !== null || context.difficulty !== null || context.modifier !== null || context.notes_rule !== null) throw new Error('Unexpected Mystery context.');
+            partyOptions = { ...options, size: dependencies.chooseMysterySize?.() ?? randomChoice(sizes), difficulty: dependencies.chooseMysteryDifficulty?.() ?? randomChoice(levels) };
+            notesRule = dependencies.chooseMysteryNotes?.() ?? randomChoice(notes);
+          } else {
+            if (!sizes.includes(context.size as typeof sizes[number]) || !levels.includes(context.difficulty as Difficulty)) throw new Error('Unexpected round grid.');
+            partyOptions = { ...options, size: context.size as typeof sizes[number], difficulty: context.difficulty as Difficulty };
+          }
+        }
+        if (!sizes.includes(partyOptions.size) || !levels.includes(partyOptions.difficulty) || !notes.includes(notesRule as NoteRule)) throw new Error('Unexpected Party settings.');
         const modifier = context.selection === 'mystery'
-          ? (dependencies.chooseMystery?.() ?? modifiers[crypto.getRandomValues(new Uint32Array(1))[0] % modifiers.length])
+          ? (dependencies.chooseMystery?.() ?? randomChoice(modifiers))
           : context.modifier;
         if (!['standard', ...modifiers].includes(modifier as StructuralModifier) || (context.selection === 'mystery' && modifier === 'standard')) throw new Error('Unexpected Party modifier.');
         partyVersion = context.version as number;
-        puzzle = (dependencies.generateParty ?? generatePartyPuzzle)({ ...options, modifier: modifier as StructuralModifier, notesRule: context.notes_rule as NoteRule });
+        puzzle = (dependencies.generateParty ?? generatePartyPuzzle)({ ...partyOptions, modifier: modifier as StructuralModifier, notesRule: notesRule as NoteRule });
       } else puzzle = (dependencies.generate ?? generatePuzzle)(options);
       // The database locks the room and repeats authorization/round checks atomically.
       const nextCode = await dependencies.prepareGrid(user.id, code, roundId, phase, puzzle, mode ? { matchMode: mode, partyVersion, newMatch: body.new_match === true } : undefined);

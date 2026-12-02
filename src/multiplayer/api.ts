@@ -259,9 +259,10 @@ export function createCompetitionApi(client: SupabaseClient | null) {
     const roomCode = normalizeRoomCode(code), round = roundArguments(roundId);
     if (!round.p_round_id) throw new CompetitionInputError('Reconnect to this room to load the current round.');
     if (!choice || !['mystery', 'choose'].includes(choice.selection) || !PARTY_MODIFIERS.includes(choice.modifier) || !NOTE_RULES.includes(choice.notes_rule)) {
-      throw new CompetitionInputError('Choose a Party challenge and a notes rule.');
+      throw new CompetitionInputError('Choose a round setup or Mystery.');
     }
-    return rpc('numora_vote_party', { p_code: roomCode, ...round, p_selection: choice.selection, p_modifier: choice.modifier, p_notes_rule: choice.notes_rule });
+    const settings = gridSettings(choice);
+    return rpc('numora_vote_round', { p_code: roomCode, ...round, p_selection: choice.selection, p_size: settings.size, p_difficulty: settings.difficulty, p_modifier: choice.modifier, p_notes_rule: choice.notes_rule });
   };
 
   const pauseRoom = (code: string, roundId: string, version: number) => rpc('numora_pause_room', {

@@ -590,8 +590,10 @@ test('match creation and rematch settings stay server-authoritative and preserve
 
 test('Party ballots use only validated choices and the currently viewed round', async () => {
   const mock = mockClient(), api = createCompetitionApi(mock.service);
-  await api.voteParty(' abc123 ', roomId.toUpperCase(), { selection: 'mystery', modifier: 'blackout', notes_rule: 'single' });
-  assert.deepEqual(mock.rpcCalls[0], { name: 'numora_vote_party', args: { p_code: 'ABC123', p_round_id: roomId, p_selection: 'mystery', p_modifier: 'blackout', p_notes_rule: 'single' } });
+  await api.voteParty(' abc123 ', roomId.toUpperCase(), { selection: 'choose', size: 10, difficulty: 'Hard', modifier: 'sums', notes_rule: 'single' });
+  assert.deepEqual(mock.rpcCalls[0], { name: 'numora_vote_round', args: { p_code: 'ABC123', p_round_id: roomId, p_selection: 'choose', p_size: 10, p_difficulty: 'Hard', p_modifier: 'sums', p_notes_rule: 'single' } });
+  await api.voteParty('ABC123', roomId, { selection: 'mystery', size: 6, difficulty: 'Medium', modifier: 'blackout', notes_rule: 'normal' });
+  assert.equal(mock.rpcCalls[1].name, 'numora_vote_round');
   assert.equal(explainError({ code: '22023', message: 'The Party votes have changed. Prepare the challenge again.' }), 'The Party choices changed. Have the host apply the round choices before getting ready.');
 });
 
@@ -600,8 +602,8 @@ test('invalid match formats, ballots and Party versions fail before network acce
   for (const patch of [{ mode: 'ranked' }, { rounds: 4 }, { mode: 'classic', double_finale: true }, { mode: 'party', double_finale: 1 }]) {
     await assert.rejects(api.createRoom({ nickname: 'Party Goose', size: 5, difficulty: 'Easy', ...patch } as never));
   }
-  for (const patch of [{ selection: 'random' }, { modifier: 'fog' }, { notes_rule: 'all' }]) {
-    assert.throws(() => api.voteParty('ABC123', roomId, { selection: 'choose', modifier: 'blackout', notes_rule: 'normal', ...patch } as never));
+  for (const patch of [{ selection: 'random' }, { modifier: 'fog' }, { notes_rule: 'all' }, { size: 11 }, { size: 5.5 }, { difficulty: 'Expert' }]) {
+    assert.throws(() => api.voteParty('ABC123', roomId, { selection: 'choose', size: 6, difficulty: 'Medium', modifier: 'blackout', notes_rule: 'normal', ...patch } as never));
   }
   for (const patch of [{ party_version: -1 }, { party_version: 1.5 }, { new_match: 'yes' }]) {
     await assert.rejects(api.rematchRoom('ABC123', roomId, { size: 5, difficulty: 'Easy', phase: 'lobby', ...patch } as never));
