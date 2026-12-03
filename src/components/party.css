@@ -130,6 +130,7 @@
   .puzzle-board .cell:has(.party-cell-marks) .cell-notes {top:9px}
 }
 
+.puzzle-board:has(> .party-path-overlay) {position:relative;isolation:isolate}
 .party-path-overlay {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1}
 .party-path-overlay polyline {fill:none;stroke:var(--accent);stroke-opacity:.2;stroke-width:16;stroke-linecap:round;stroke-linejoin:round}
 .party-path-overlay circle {fill:var(--accent);fill-opacity:.23;stroke:var(--accent);stroke-opacity:.3;stroke-width:3}
